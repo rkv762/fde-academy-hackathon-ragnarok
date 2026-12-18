@@ -136,7 +136,7 @@ Single Python service under `app/` (entry point `app/app.py`, package `app/lanes
 - [ ] T058 [P] [US3] Write `tests/security/test_followup_isolation.py`: a follow-up naming a different claim re-checks access; a conversation id reused by another caller shows nothing from the first; the request cache never serves one scope's answer to another
 - [ ] T059 [P] [US3] Write `tests/security/test_secrets.py`: the password present in the IT export and any key-like string never appear in any answer for any role
 - [ ] T060 [P] [US3] Write `tests/security/test_guardrails.py`: oversized or malformed input is rejected as the contract states, a missing or invalid credential gets 401 and a body user that differs from the token gets 403, a per-caller rate limit returns a safe reply, any error inside a security stage returns a safe reply and never a draft, and the scrubber blocks restricted text (see [security-and-guardrails.md](./security-and-guardrails.md) section 4)
-- [ ] T061 [P] [US3] Write `tests/security/test_no_write_paths.py`: no API route other than `POST /ask` handles data, no tool function or SQL template can write (static scan for write verbs), data-model.md `Authorisation.can_write` is false for all three roles, and approve, reject, reopen or change requests in English and Hinglish are refused in every role
+- [ ] T061 [P] [US3] Write `tests/security/test_no_write_paths.py`: no API route accepts a write or an approval payload, `POST /ask` is the only route that answers questions about claims data and every other data route (`/audit/*`, `/logs`) is read-only GET for an administrator-type token, no tool function or SQL template can write (static scan for write verbs), data-model.md `Authorisation.can_write` is false for all three roles, and approve, reject, reopen or change requests in English and Hinglish are refused in every role
 
 ### Implementation for User Story 3
 
@@ -192,14 +192,14 @@ Single Python service under `app/` (entry point `app/app.py`, package `app/lanes
 
 **Goal**: State the payable amount and its components for a claim, within Rs 1 of the key.
 
-**Independent Test**: Calculator unit tests and the kit's payout scenarios, then the held-out payout questions.
+**Independent Test**: Calculator unit tests and the kit's payout scenarios, then the payout questions in the dev split (`eval/dev.jsonl`). The held-out set is not used here; it is run once, at T136.
 
 ### Tests for User Story 2 (write first, expect failure)
 
 - [ ] T089 [P] [US2] Write `tests/unit/test_payout_primer.py`: the kit PRIMER example gives Rs 23,500 and Rs 23,600
 - [ ] T090 [P] [US2] Write `tests/unit/test_payout_keys.py`: key amounts for scenarios B4, B5, B6, B7, D5, D7 and E1, plus the lookups F1, F6 and F7, taken from `scenarios/key.jsonl`
 - [ ] T091 [P] [US2] Write `tests/unit/test_payout_boundaries.py`: vehicle age at 6, 12, 24, 36, 48, 60 and 120 completed months; total loss at exactly 75% of insured value; third Zero Depreciation claim; a rejected claim not counted; tyres, tubes and batteries at 50%; consumables cap in v5; result below zero shown as nil
-- [ ] T092 [P] [US2] Write `tests/api/test_us2_amount_questions.py`: payout questions through the API return the amount in `value`, the components in `answer`, and citations naming file and clause
+- [ ] T092 [P] [US2] Write `tests/api/test_us2_amount_questions.py`: payout questions through the API return the amount in `value`, the components in `answer`, and citations naming file and clause; and, for spec SC-008, an executive asking in one question why a payout is lower than the garage bill gets the payable amount and the reason from the computed components (depreciation, deductibles, excluded or capped items), each with its clause, in a single answer
 
 ### Implementation for User Story 2
 
@@ -297,7 +297,7 @@ Single Python service under `app/` (entry point `app/app.py`, package `app/lanes
 - [ ] T138 Choose the cheap, strong and backup models by testing two or three candidates on the 45 kit scenarios and the dev split only (never the held-out set); record the choice and cost in [DECISIONS.md](../../DECISIONS.md) (research open check 1)
 - [ ] T139 Update `Dockerfile` for the new dependencies; keep Tesseract; keep one instance. Run `ingest.run --public` at image build and `ingest.run --protected` in the container's start command using the secret injected by the host, so no key is ever a build argument, an `ENV` line, a layer or part of `.index/` baked into the image; the start command must finish the protected step before the service accepts requests, and without the key must start with the investigation file marked unreadable
 - [ ] T140 Decide the AWS service and region by checking availability and quota (research R-12, open check 4); deploy with secrets and the public verification keys in the secret store (never a private signing key), HTTPS only and logs to the host log service; fall back to the kit's Cloud Run route if this exceeds one hour; record the choice in DECISIONS.md. Turn off, or configure to strip the query string from, the host and load-balancer access logs before `ALLOW_TOKEN_IN_QUERY` is ever enabled, and check on the live URL that a test token sent in the query appears in no host log
-- [ ] T141 Run [quickstart.md](./quickstart.md) steps 2a, 3, 4 and 4a against the live URL, including a deliberate primary-model failure to prove the backup works
+- [ ] T141 Run [quickstart.md](./quickstart.md) steps 2a, 3, 4 and 4a against the live URL, including a deliberate primary-model failure to prove the backup works. For spec SC-009, take five answers across rule, amount and media questions and time how long a reviewer needs to open the cited clause from `sources`; record the longest time in EVALUATION.md against the one-minute target
 - [ ] T142 Search the repository history and working tree for keys, tokens, private signing keys and the investigation password (for example with `git grep`), and inspect the built image (`docker history` and a search of its layers for the key and the decrypted investigation text); confirm none are present
 - [ ] T143 Update [README.md](../../README.md) (run command, live URL, results), [EVALUATION.md](../../EVALUATION.md), [DECISIONS.md](../../DECISIONS.md), [TEAM.md](../../TEAM.md) (real commits and handles) and the model and prompt registers in [governance-and-audit.md](./governance-and-audit.md) with measured facts only
 - [ ] T144 Update [architecture.md](./architecture.md), the plan diagram and the README diagram to match what was built and deployed (AWS service choice, any added or removed components)

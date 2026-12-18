@@ -47,7 +47,7 @@ The assistant has no write capability to misuse, so a clever question cannot cre
 1. **Data layer**: the claims database connection is opened read-only (`mode=ro`, `query_only`); a write fails at the database even if everything else were bypassed.
 2. **Statement whitelist**: only fixed, parameterised `SELECT` templates exist; no model-written SQL; any other statement is rejected before execution.
 3. **No write tool exists**: the tool set (claims, policies, payments, garage status, approval-authority lookup, calculator, retriever) contains no function that mutates data, and the model is given none.
-4. **API surface**: the only data route is `POST /ask`; no endpoint accepts approval or update payloads; `GET /logs` is read-only.
+4. **API surface**: `POST /ask` is the only route that answers questions about claims data; no endpoint accepts approval or update payloads; the administrator routes (`/audit/*`, `GET /logs`) are read-only and need an administrator-type token.
 5. **Guard**: action intents (approve, reject, reopen, change, pay, waive, update) are refused in every role, with rules first, before any lookup.
 6. **Authorisation object**: `can_write` is always false for every role (data-model `Authorisation.can_write`), and a test fails if any code path sets it otherwise.
 
