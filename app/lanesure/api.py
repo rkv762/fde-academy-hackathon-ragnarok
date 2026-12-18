@@ -10,17 +10,20 @@ from __future__ import annotations
 import hashlib
 import hmac
 import json
+import time
 import uuid
+from pathlib import Path
 from typing import Callable
 
 from fastapi import FastAPI, Request
-from fastapi.responses import HTMLResponse, JSONResponse
+from fastapi.responses import HTMLResponse, JSONResponse, Response
 from pydantic import ValidationError
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
-from .audit import events as audit
+from .audit import alerts, chain as audit_chain, events as audit, register, usage as audit_usage
 from .auth.limits import FailureThrottle
 from .auth.tokens import AuthError, Credential, TokenVerifier
+from . import logging as reqlog
 from .pipeline import Pipeline
 from . import replies
 from .schemas import AskRequest, envelope
@@ -59,6 +62,8 @@ def create_app(verifier: Verifier | None = None, settings: Settings | None = Non
     app.state.settings = settings
     app.state.verify = verifier or TokenVerifier.from_settings(settings)
     app.state.pipeline = pipeline or Pipeline(settings)
+    alerts.configure(settings)
+    register.emit_config(settings)  # system.config: models, prompt versions, as-of date, data version, commit id (never secrets)
     limiter = RateLimiter(settings.rate_limit_per_credential, settings.rate_limit_per_source)
     throttle = FailureThrottle(settings.auth_failure_limit_per_source, settings.auth_failure_limit_per_credential)
 
@@ -66,7 +71,7 @@ def create_app(verifier: Verifier | None = None, settings: Settings | None = Non
         host = request.client.host if request.client else "unknown"
         return hmac.new((settings.log_salt or "x").encode(), host.encode(), hashlib.sha256).hexdigest()[:16]
 
-    def check(request: Request, route: str, types: tuple[str, ...], scope: str) -> Credential | None:
+    def check(request: Request, route: str, types: tuple[str, ...], scope: str, on_fail: Callable[[], None] | None = None) -> Credential | None:
         """Verify the credential; record the outcome (never the token); count failures. None means a 401 is due."""
         header = request.headers.get("authorization")
         if header is None and settings.allow_token_in_query and types == ("user", "application"):
@@ -78,6 +83,8 @@ def create_app(verifier: Verifier | None = None, settings: Settings | None = Non
             if header is not None and request.headers.get("authorization") is None and cred.typ != "application":
                 raise AuthError("query_token_not_application")
         except AuthError as e:
+            if on_fail is not None:
+                on_fail()
             for kind in throttle.failed(src, None):
                 audit.emit(settings.audit_dir, "security.alert", kind=f"auth_failures_{kind}", window_s=throttle.window, route=route)
             audit.emit(settings.audit_dir, "credential.check", outcome="denied", reason=e.reason, route=route, source_hash=src)
@@ -87,16 +94,30 @@ def create_app(verifier: Verifier | None = None, settings: Settings | None = Non
                    jti_hash=hashlib.sha256(cred.jti.encode()).hexdigest()[:16])
         return cred
 
+    def early(request: Request, code: str, status: int, detail: str) -> JSONResponse:
+        """A transport-level rejection. For /ask it still gets a request id, a trail and the X-Request-Id header."""
+        headers = dict(SECURITY_HEADERS)
+        if request.url.path == "/ask":
+            rid = uuid.uuid4().hex
+            token = audit.begin(settings.audit_dir, rid, salt=settings.log_salt)
+            try:
+                audit.emit(None, "request.rejected", outcome="rejected", reason_code=code, http_status=status)
+                audit.emit(None, "response.sent", outcome="rejected", reason_code=code, route="rejected", refused=False, http_status=status)
+            finally:
+                audit.end(token)
+            headers["X-Request-Id"] = rid
+        return JSONResponse({"detail": detail}, status_code=status, headers=headers)
+
     @app.middleware("http")
     async def transport(request: Request, call_next):
         if settings.enforce_https and request.headers.get("x-forwarded-proto", request.url.scheme) != "https":
-            return JSONResponse({"detail": "HTTPS required"}, status_code=400, headers={**SECURITY_HEADERS})
+            return early(request, "HTTPS_REQUIRED", 400, "HTTPS required")
         if request.method == "POST":
             length = request.headers.get("content-length")
             if length and length.isdigit() and int(length) > MAX_BODY_BYTES:
-                return JSONResponse({"detail": "Request too large"}, status_code=413, headers=SECURITY_HEADERS)
+                return early(request, "REQUEST_TOO_LARGE", 413, "Request too large")
             if request.url.path == "/ask" and "application/json" not in request.headers.get("content-type", ""):
-                return JSONResponse({"detail": "Unsupported media type"}, status_code=415, headers=SECURITY_HEADERS)
+                return early(request, "UNSUPPORTED_MEDIA_TYPE", 415, "Unsupported media type")
         response = await call_next(request)
         for k, v in SECURITY_HEADERS.items():
             if request.url.path in ("/docs", "/redoc") and k == "Content-Security-Policy":
@@ -121,56 +142,143 @@ def create_app(verifier: Verifier | None = None, settings: Settings | None = Non
         return ("<!doctype html><title>LaneSure claims assistant</title><h1>LaneSure claims assistant API</h1>"
                 "<p>POST /ask needs a signed token. The contract is at <a href='/docs'>/docs</a>.</p>")
 
+    def rejected(code: str, status: int, started: float, response: JSONResponse) -> JSONResponse:
+        """A request that never reached the pipeline: request.rejected then response.sent, under the same request id."""
+        audit.emit(None, "request.rejected", outcome="rejected", reason_code=code, http_status=status)
+        audit.emit(None, "response.sent", outcome="rejected", reason_code=code, route="rejected", refused=False, http_status=status,
+                   latency_ms=int((time.monotonic() - started) * 1000))
+        return response
+
     @app.post("/ask")
     async def ask(request: Request) -> JSONResponse:
+        request_id = uuid.uuid4().hex
+        token = audit.begin(settings.audit_dir, request_id, salt=settings.log_salt, hash_resources=settings.audit_hash_resources)
+        try:
+            resp = await _ask(request, request_id)
+        finally:
+            audit.end(token)
+        resp.headers["X-Request-Id"] = request_id
+        return resp
+
+    async def _ask(request: Request, request_id: str) -> JSONResponse:
+        started = time.monotonic()
         # 1. credential, before the body is read
-        credential = check(request, "/ask", ("user", "application"), "ask")
+        credential = check(request, "/ask", ("user", "application"), "ask",
+                           on_fail=lambda: audit.emit(None, "request.rejected", outcome="rejected", reason_code="UNAUTHORIZED", http_status=401))
         if credential is None:
+            audit.emit(None, "response.sent", outcome="rejected", reason_code="UNAUTHORIZED", route="rejected", refused=False,
+                       http_status=401, latency_ms=int((time.monotonic() - started) * 1000))
             return unauthorized()
         # 2. rate limit, counted separately for each credential and each source (a safe reply, not a refusal)
         if not limiter.allow(f"{credential.typ}:{credential.sub}", source_hash(request)):
             audit.emit(settings.audit_dir, "security.alert", kind="rate_limited", route="/ask", token_type=credential.typ,
                        application=credential.sub if credential.typ == "application" else None)
-            return JSONResponse(envelope(replies.RATE_LIMITED).model_dump(), status_code=429,
-                                headers={"Retry-After": "30", **NO_STORE})
+            return rejected("RATE_LIMITED", 429, started, JSONResponse(envelope(replies.RATE_LIMITED).model_dump(), status_code=429,
+                                                                       headers={"Retry-After": "30", **NO_STORE}))
         # 3. body
         raw = await request.body()
         if len(raw) > MAX_BODY_BYTES:
-            return JSONResponse({"detail": "Request too large"}, status_code=413, headers=NO_STORE)
+            return rejected("REQUEST_TOO_LARGE", 413, started, JSONResponse({"detail": "Request too large"}, status_code=413, headers=NO_STORE))
         try:
             payload = json.loads(raw)
             if _depth(payload) > MAX_JSON_DEPTH:
                 raise ValueError("too deep")
             body = AskRequest.model_validate(payload)
         except (ValueError, ValidationError, RecursionError):
-            return JSONResponse({"detail": "Invalid request"}, status_code=422, headers=NO_STORE)
+            return rejected("INVALID_REQUEST", 422, started, JSONResponse({"detail": "Invalid request"}, status_code=422, headers=NO_STORE))
         # 4. identity from the credential only
         try:
             auth = authorisation_from_credential(credential, body.user)
         except AuthError:
-            return unauthorized()
+            return rejected("UNAUTHORIZED", 401, started, unauthorized())
         except (InvalidRole, IdentityMismatch) as e:
             audit.emit(settings.audit_dir, "credential.check", outcome="forbidden", reason=type(e).__name__, route="/ask",
                        token_type=credential.typ, application=credential.sub if credential.typ == "application" else None)
-            return JSONResponse({"detail": "Forbidden"}, status_code=403, headers=NO_STORE)
-        # 5. pipeline
-        request_id = uuid.uuid4().hex
+            return rejected("FORBIDDEN", 403, started, JSONResponse({"detail": "Forbidden"}, status_code=403, headers=NO_STORE))
+        # 5. pipeline (request.received ... response.sent are written there)
         env = await app.state.pipeline.handle(auth, body.question, body.conversation_id, request_id)
-        return JSONResponse(env.model_dump(), headers={"X-Request-Id": request_id, **NO_STORE})
+        return JSONResponse(env.model_dump(), headers=NO_STORE)
 
-    def admin_route(path: str, name: str) -> None:
+    # ---- administrator routes: audit trail, usage, register, logs (T124). Administrator-type token only. -----------
+    def admin_route(path: str, name: str, build: Callable[[Request], dict | list]) -> None:
         async def handler(request: Request) -> JSONResponse:
-            cred = check(request, path, ("administrator",), "audit:read")
-            if cred is None:
-                return unauthorized()
-            audit.emit(settings.audit_dir, "admin.access", route=path, administrator=cred.sub)
-            return JSONResponse({"events": []}, headers=NO_STORE)  # filled in with the audit views (Phase 8)
+            request_id = uuid.uuid4().hex
+            token = audit.begin(settings.audit_dir, request_id, role="administrator", salt=settings.log_salt)
+            try:
+                cred = check(request, path, ("administrator",), "audit:read")
+                endpoint = path
+                if cred is None:
+                    audit.emit(None, "admin.access", outcome="denied", success=False, endpoint=endpoint, client_hash=source_hash(request))
+                    return unauthorized()
+                audit.emit(None, "admin.access", outcome="ok", success=True, endpoint=endpoint, actor=cred.sub,
+                           client_hash=source_hash(request))
+                return JSONResponse(build(request), headers={**NO_STORE, "X-Request-Id": request_id})
+            finally:
+                audit.end(token)
         handler.__name__ = name
         app.add_api_route(path, handler, methods=["GET"], include_in_schema=False)
 
-    admin_route("/logs", "logs")
-    admin_route("/audit/events", "audit_events")
-    admin_route("/audit/verify", "audit_verify")
-    admin_route("/audit/usage", "audit_usage")
+    def _limit(request: Request, default: int = 200) -> int:
+        try:
+            return max(1, min(int(request.query_params.get("limit", default)), 1000))
+        except ValueError:
+            return default
+
+    def _events(request: Request) -> dict:
+        q = request.query_params
+        out = []
+        for e in audit_chain.read_events(settings.audit_dir, q.get("day")):
+            if (q.get("type") and e["type"] != q["type"]) or (q.get("caller_hash") and e.get("caller_hash") != q["caller_hash"]) \
+                    or (q.get("request_id") and e.get("request_id") != q["request_id"]):
+                continue
+            out.append(e)
+        return {"events": out[-_limit(request):]}
+
+    def _verify(request: Request) -> dict:
+        return alerts.configure(settings).check_chain()
+
+    def _caller(request: Request) -> dict:
+        uid = request.query_params.get("user_id", "")
+        h = audit.caller_hash(settings.log_salt, uid) if uid else ""
+        ids = []
+        for e in audit_chain.read_events(settings.audit_dir):
+            if h and e.get("caller_hash") == h and e["type"] == "request.received" and e["request_id"] not in ids:
+                ids.append(e["request_id"])
+        return {"caller_hash": h, "requests": ids[-_limit(request):]}
+
+    admin_route("/logs", "logs", lambda r: {"lines": reqlog.recent_lines(_limit(r))})
+    admin_route("/audit/events", "audit_events", _events)
+    admin_route("/audit/verify", "audit_verify", _verify)
+    admin_route("/audit/usage", "audit_usage", lambda r: audit_usage.summarise(settings.audit_dir, r.query_params.get("day"), settings.daily_cap_usd))
+    admin_route("/audit/register", "audit_register", lambda r: register.build(settings))
+    admin_route("/audit/caller", "audit_caller", _caller)
+
+    async def request_trail(request_id: str, request: Request) -> JSONResponse:
+        rid = uuid.uuid4().hex
+        token = audit.begin(settings.audit_dir, rid, role="administrator", salt=settings.log_salt)
+        try:
+            cred = check(request, "/audit/requests", ("administrator",), "audit:read")
+            if cred is None:
+                audit.emit(None, "admin.access", outcome="denied", success=False, endpoint="/audit/requests", client_hash=source_hash(request))
+                return unauthorized()
+            audit.emit(None, "admin.access", outcome="ok", success=True, endpoint="/audit/requests", actor=cred.sub, client_hash=source_hash(request))
+            return JSONResponse({"request_id": request_id, "events": audit.trail(settings.audit_dir, request_id)},
+                                headers={**NO_STORE, "X-Request-Id": rid})
+        finally:
+            audit.end(token)
+
+    app.add_api_route("/audit/requests/{request_id}", request_trail, methods=["GET"], include_in_schema=False)
+
+    # ---- the administrator page (T125): static files, no data until an administrator token is entered -------------
+    web = Path(__file__).resolve().parents[1] / "web"
+    page_csp = {"Content-Security-Policy": "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'"}
+
+    @app.get("/admin/audit", response_class=HTMLResponse, include_in_schema=False)
+    async def admin_page() -> HTMLResponse:
+        return HTMLResponse((web / "audit.html").read_text(encoding="utf-8"), headers={**NO_STORE, **page_csp})
+
+    @app.get("/admin/audit.js", include_in_schema=False)
+    async def admin_script() -> Response:
+        return Response((web / "audit.js").read_text(encoding="utf-8"), media_type="text/javascript", headers={**NO_STORE, **page_csp})
 
     return app

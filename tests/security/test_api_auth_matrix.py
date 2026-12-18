@@ -70,7 +70,7 @@ def test_defects_are_recorded_with_reason_codes_only_in_the_audit_trail(env, key
     text = "".join(f.read_text() for f in env.audit.glob("events-*.jsonl"))
     for reason in ("missing", "wrong_scheme", "malformed", "oversize", "bad_algorithm", "unknown_key", "expired", "not_yet_valid",
                    "wrong_issuer", "wrong_audience", "lifetime_too_long", "bad_signature_or_claims"):
-        assert f'"reason":"{reason}"' in text, reason
+        assert f'"reason_code":"{reason}"' in text, reason
 
 
 def test_wrong_type_and_scope_are_the_same_401(env, mint, keys):

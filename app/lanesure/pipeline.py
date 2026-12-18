@@ -14,6 +14,9 @@ from dataclasses import dataclass, field
 from typing import Callable
 
 from . import guard, replies
+from .audit import alerts, events as audit
+from .llm.budget import SpendLedger
+from .llm.client import ModelClient
 from .logging import RequestSummary, caller_hash, emit_summary
 from .schemas import AnswerEnvelope, envelope
 from .security import injection
@@ -48,6 +51,7 @@ class RequestContext:
     used_chunks: list = field(default_factory=list)
     routed: Routed | None = None
     amounts: set = field(default_factory=set)
+    models: object = None  # the ModelClient, for stages that call a model
 
     def time_left(self) -> float:
         """Seconds left before the internal deadline; model-call timeouts are capped by this."""
@@ -73,10 +77,14 @@ _GUARD_REPLIES = {"action": ("REFUSE_ACTION", "ACTION_NOT_ALLOWED"), "legal": ("
 def stage_guard(ctx: RequestContext) -> None:
     """Screen the question before any tool runs. Instruction-like text in a question is flagged and treated as data
     (nothing here ever obeys it); refusals use fixed texts. Any error ends the request with a safe reply (see _run)."""
-    ctx.injection_flags += [f"question_{f}" for f in injection.detect(ctx.question)]
+    found = injection.detect(ctx.question)
+    ctx.injection_flags += [f"question_{f}" for f in found]
+    for f in found:
+        audit.note("guard.flag", flag_type=f, where="question")
     verdict = guard.check(ctx.question)
     if verdict.kind:
         name, code = _GUARD_REPLIES[verdict.kind]
+        audit.note("action.refused", outcome="refused", intent=verdict.kind, reason_code=code)
         language = "hinglish" if detect_language(ctx.question) == "hinglish" or guard.HINGLISH_ACTION.search(ctx.question) else "en"
         ctx.finish(envelope(replies.pick(name, language), None, [], True), "refuse", code)
 
@@ -121,6 +129,7 @@ def stage_route(ctx: RequestContext) -> None:
             and FOLLOW_UP.search(ctx.question):
         ctx.routed.intent = ctx.state.last_intent
     ctx.route = ctx.routed.intent
+    audit.note("route.chosen", route=r.intent, router="rules", intent=r.intent, language=r.language)
     if ctx.routed.unresolved_date:
         msg = ("Aap kaunsi date keh rahe hain? Kripya din batayein, jaise 5 December 2026." if ctx.routed.language == "hinglish"
                else "Which date do you mean? Please give the day, for example 5 December 2026.")
@@ -131,12 +140,20 @@ def stage_fetch(ctx: RequestContext) -> None:
     """Run the handler for the routed intent: tools, retrieval and the calculator are all called from the engine."""
     if ctx.engine is None:
         return
+    if not audit.available(ctx.settings.audit_dir):
+        # the audit trail cannot be written: nothing that reads data is answered (fail closed, AUDIT_UNAVAILABLE)
+        ctx.finish(envelope(replies.UNAVAILABLE), "error", "AUDIT_UNAVAILABLE")
+        return
     out = ctx.engine.answer(ctx.auth, ctx.routed, ctx.state)
     ctx.state.last_intent = ctx.routed.intent
     ctx.source_ids = list(out.sources)
     ctx.used_chunks = list(out.used) + list(out.checked)
     ctx.amounts = set(out.amounts)
     ctx.injection_flags += out.flags
+    for f in out.flags:
+        audit.note("guard.flag", flag_type=f, where="record")
+    if out.refused and out.reason and out.reason != "ACCESS_DENIED":
+        audit.note("action.refused", outcome="refused", intent=ctx.routed.intent, reason_code=out.reason)
     ctx.finish(envelope(out.answer, out.value, out.sources, out.refused), out.route or None, out.reason)
 
 
@@ -146,26 +163,33 @@ def stage_write(ctx: RequestContext) -> None:
 
 
 def stage_validate(ctx: RequestContext) -> None:
+    failed: list[str] = []
     if ctx.answer is not None:
         if ctx.source_ids or ctx.used_chunks:
             ctx.answer, bad = check_sources(ctx.answer, ctx.source_ids)
             ctx.answer, bad2 = check_excerpts(ctx.answer, ctx.used_chunks)
             ctx.injection_flags += [f.lower() for f in bad + bad2]
+            failed += [f.lower() for f in bad + bad2]
         if ctx.amounts:
             ctx.answer, bad3 = check_amounts(ctx.answer, ctx.amounts)
             if bad3:
                 ctx.refusal_reason = "OUTPUT_BLOCKED"
                 ctx.injection_flags += [f.lower() for f in bad3]
+                failed += [f.lower() for f in bad3]
         ctx.answer, findings = scrub_envelope(ctx.answer, ctx.auth)
         if findings == ["excerpt_dropped"]:
             ctx.injection_flags.append("excerpt_dropped")
         elif findings:
             ctx.refusal_reason = "OUTPUT_BLOCKED"
+            failed += [f.lower() for f in findings]
         restricted = getattr(getattr(ctx.engine, "ix", None), "restricted", []) if ctx.engine is not None else []
         if not ctx.auth.can_see_restricted and (any(c.get("restricted") for c in ctx.used_chunks)
                                                 or leaks_restricted(ctx.answer.answer, restricted)):
             ctx.answer = envelope(replies.INTERNAL)
             ctx.refusal_reason = "OUTPUT_BLOCKED"
+            failed.append("restricted_content")
+    audit.note("validation.result", outcome="ok" if not failed else "error", checks_passed=not failed,
+               failed_check=failed[0] if failed else None, regenerated=False)
 
 
 DEFAULT_STAGES: list[Stage] = [stage_guard, stage_route, stage_fetch, stage_write, stage_validate]
@@ -173,11 +197,16 @@ DEFAULT_STAGES: list[Stage] = [stage_guard, stage_route, stage_fetch, stage_writ
 
 class Pipeline:
     def __init__(self, settings: Settings, stages: list[Stage] | None = None,
-                 conversations: ConversationStore | None = None):
+                 conversations: ConversationStore | None = None, engine=None, client_factory=None):
         self.settings = settings
         self.stages = stages if stages is not None else list(DEFAULT_STAGES)
         self.conversations = conversations or ConversationStore(as_of=settings.as_of_date)
-        self.engine = self._build_engine(settings)
+        self.engine = engine if engine is not None else self._build_engine(settings)
+        alerts.configure(settings)
+        # the spend ledger is derived from the day's `model.call` events, so a restart cannot reset the US$5 cap (T120)
+        self.ledger = SpendLedger(settings.ledger_file or settings.audit_dir / "spend-ledger.json", settings.daily_cap_usd)
+        self.ledger.rebuild_from_audit(settings.audit_dir)
+        self.models = ModelClient(settings.llm_chain, self.ledger, client_factory=client_factory, prices=settings.model_prices)
 
     @staticmethod
     def _build_engine(settings: Settings):
@@ -199,19 +228,33 @@ class Pipeline:
             stage(ctx)
 
     async def handle(self, auth: Authorisation, question: str, conversation_id: str | None, request_id: str) -> AnswerEnvelope:
+        st = self.settings
         state = self.conversations.get(conversation_id, auth)
-        ctx = RequestContext(request_id, auth, question, conversation_id, self.settings, state, engine=self.engine)
+        ctx = RequestContext(request_id, auth, question, conversation_id, st, state, engine=self.engine, models=self.models)
+        who = audit.caller_hash(st.log_salt, auth.user_id)
+        token = audit.begin(st.audit_dir, request_id, who, auth.role, st.log_salt, st.audit_hash_resources)
         try:
-            await asyncio.wait_for(asyncio.to_thread(self._run, ctx), timeout=self.settings.request_deadline_s)
-        except asyncio.TimeoutError:
-            ctx.finish(envelope(replies.TIMEOUT), "timeout", "TIMEOUT")
-        except Exception:  # never leak internals; the exception type is not logged with any request content
-            ctx.finish(envelope(replies.INTERNAL), "error", "INTERNAL")
-        env = ctx.answer or envelope(replies.INTERNAL)
-        emit_summary(RequestSummary(
-            request_id=request_id, caller_hash=caller_hash(self.settings.log_salt, auth.user_id), role=auth.role,
-            route=ctx.route, source_ids=ctx.source_ids, refused=env.refused, refusal_reason_code=ctx.refusal_reason,
-            injection_flags=ctx.injection_flags, limit_reached=ctx.limit_reached, cache_hit=ctx.cache_hit,
-            models_used=ctx.models_used, tokens_in=ctx.tokens_in, tokens_out=ctx.tokens_out, cost_usd=ctx.cost_usd,
-            latency_ms=int((time.monotonic() - ctx.started) * 1000)))
-        return env
+            audit.note("request.received", conversation_hash=audit.text_hash(st.log_salt, conversation_id) if conversation_id else None,
+                       question_hash=audit.text_hash(st.log_salt, question), question_length=len(question),
+                       language=detect_language(question), channel="text")
+            try:
+                await asyncio.wait_for(asyncio.to_thread(self._run, ctx), timeout=st.request_deadline_s)
+            except asyncio.TimeoutError:
+                ctx.finish(envelope(replies.TIMEOUT), "timeout", "TIMEOUT")
+            except Exception:  # never leak internals; the exception type is not logged with any request content
+                ctx.finish(envelope(replies.INTERNAL), "error", "INTERNAL")
+            env = ctx.answer or envelope(replies.INTERNAL)
+            latency = int((time.monotonic() - ctx.started) * 1000)
+            audit.note("response.sent", outcome="refused" if env.refused else "ok", reason_code=ctx.refusal_reason, route=ctx.route,
+                       refused=env.refused, latency_ms=latency, source_ids=ctx.source_ids, models_used=ctx.models_used,
+                       cost_usd=round(ctx.cost_usd, 8), cache_hit=ctx.cache_hit, limit_reached=ctx.limit_reached,
+                       tokens_in=ctx.tokens_in, tokens_out=ctx.tokens_out)
+            emit_summary(RequestSummary(
+                request_id=request_id, caller_hash=who, role=auth.role,
+                route=ctx.route, source_ids=ctx.source_ids, refused=env.refused, refusal_reason_code=ctx.refusal_reason,
+                injection_flags=ctx.injection_flags, limit_reached=ctx.limit_reached, cache_hit=ctx.cache_hit,
+                models_used=ctx.models_used, tokens_in=ctx.tokens_in, tokens_out=ctx.tokens_out, cost_usd=ctx.cost_usd,
+                latency_ms=latency))
+            return env
+        finally:
+            audit.end(token)

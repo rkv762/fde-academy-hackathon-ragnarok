@@ -11,6 +11,7 @@ import sqlite3
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from ..audit import events as audit
 from .access import Authorisation
 from .masking import mask_email, mask_phone
 
@@ -141,4 +142,5 @@ def run(conn: sqlite3.Connection, auth: Authorisation, name: str, params: dict |
         if "email" in auth.masked_columns and row.get("email"):
             row["email"] = mask_email(str(row["email"]))
         out.append(row)
+    audit.note("tool.call", template_id=name, row_scope_applied=auth.row_scope, rows_returned=len(out))
     return QueryResult(out, tuple(c for c in tpl.untrusted if c not in hidden))

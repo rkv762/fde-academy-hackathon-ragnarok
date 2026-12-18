@@ -8,6 +8,7 @@ import re
 import threading
 import time
 
+from ..audit import events as audit
 from ..schemas import AnswerEnvelope
 
 
@@ -25,10 +26,11 @@ class RequestCache:
     def get(self, key: str) -> AnswerEnvelope | None:
         with self._lock:
             hit = self._d.get(key)
-            if hit and time.monotonic() - hit[0] <= self.ttl_s:
-                return hit[1]
-            self._d.pop(key, None)
-            return None
+            found = hit[1] if hit and time.monotonic() - hit[0] <= self.ttl_s else None
+            if found is None:
+                self._d.pop(key, None)
+        audit.note("cache.lookup", hit=found is not None)
+        return found
 
     def put(self, key: str, env: AnswerEnvelope, validated: bool) -> None:
         if not validated:

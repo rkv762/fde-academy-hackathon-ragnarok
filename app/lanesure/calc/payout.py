@@ -12,6 +12,7 @@ from dataclasses import dataclass, field
 from datetime import date
 from decimal import ROUND_HALF_UP, Decimal
 
+from ..audit import events as audit
 from .addons import consumables_paid, nil_dep_applies
 from .depreciation import completed_months, metal_band, part_rate
 from .wording import wording_for
@@ -123,7 +124,8 @@ def compute(items: list[dict], policy: dict, loss_date: date, tables: dict, clai
         raw = rupees(idv - compulsory - voluntary)
         p.amount, p.floored = max(raw, 0), raw < 0
         p.sources.append((w["file"], "clause C7"))
-        return p
-    raw = rupees(parts_after + labour + cons_paid - compulsory - voluntary)
-    p.amount, p.floored = max(raw, 0), raw < 0
+    else:
+        raw = rupees(parts_after + labour + cons_paid - compulsory - voluntary)
+        p.amount, p.floored = max(raw, 0), raw < 0
+    audit.note("calc.run", calc_id="payable_amount", wording_version=ver, value=p.amount, source_ids=[f"{f}, {loc}" for f, loc in p.sources])
     return p

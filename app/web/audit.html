@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>LaneSure assistant: audit view</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+  body { font: 14px/1.45 system-ui, sans-serif; margin: 0; color: #1c2430; background: #f6f7f9; }
+  header { background: #12324a; color: #fff; padding: 12px 20px; }
+  header h1 { font-size: 16px; margin: 0; }
+  main { max-width: 1100px; margin: 0 auto; padding: 16px 20px 40px; }
+  section { background: #fff; border: 1px solid #dde2e8; border-radius: 6px; padding: 14px 16px; margin-bottom: 14px; }
+  h2 { font-size: 14px; margin: 0 0 10px; }
+  input[type=text], input[type=password] { padding: 6px 8px; border: 1px solid #b9c2cc; border-radius: 4px; min-width: 280px; }
+  button { padding: 6px 12px; border: 0; border-radius: 4px; background: #12324a; color: #fff; cursor: pointer; }
+  button:hover { background: #1d4d70; }
+  table { border-collapse: collapse; width: 100%; font-size: 13px; }
+  th, td { text-align: left; padding: 4px 8px; border-bottom: 1px solid #edf0f3; vertical-align: top; }
+  th { background: #f0f3f6; }
+  code { font-family: ui-monospace, Menlo, monospace; font-size: 12px; }
+  .ok { color: #1b7a3a; font-weight: 600; } .bad { color: #b3261e; font-weight: 600; }
+  .muted { color: #5b6773; } .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-bottom: 8px; }
+  #msg { margin: 8px 0; min-height: 1.2em; }
+</style>
+</head>
+<body>
+<header><h1>LaneSure claims assistant: audit view (administrators only)</h1></header>
+<main>
+  <section>
+    <h2>Administrator token</h2>
+    <div class="row">
+      <input id="token" type="password" placeholder="Paste an administrator-type token" autocomplete="off">
+      <span class="muted">Kept in this page's memory only. It is never stored and never shown again.</span>
+    </div>
+    <div id="msg" class="muted"></div>
+  </section>
+
+  <section>
+    <h2>Chain integrity</h2>
+    <div class="row"><button id="verify">Verify chain</button><span id="verifyOut"></span></div>
+  </section>
+
+  <section>
+    <h2>Request trace</h2>
+    <div class="row"><input id="rid" type="text" placeholder="Request id (from the X-Request-Id header)"><button id="trace">Show trail</button></div>
+    <table id="traceTable"></table>
+  </section>
+
+  <section>
+    <h2>Consumption and cost (today, Asia/Kolkata)</h2>
+    <div class="row"><button id="usage">Load usage</button></div>
+    <div id="usageOut"></div>
+  </section>
+
+  <section>
+    <h2>Models, prompts and alerts</h2>
+    <div class="row"><button id="register">Load register</button><button id="alerts">Load alerts</button></div>
+    <div id="registerOut"></div>
+  </section>
+
+  <section>
+    <h2>Find a person's trail</h2>
+    <div class="row"><input id="uid" type="text" placeholder="Known user id (e.g. a staff or customer id)"><button id="caller">Look up</button></div>
+    <p class="muted">The id is turned into its pseudonymous hash on the server. No id can be recovered from a hash.</p>
+    <div id="callerOut"></div>
+  </section>
+
+  <section>
+    <h2>Recent log lines (redacted)</h2>
+    <div class="row"><button id="logs">Load logs</button></div>
+    <pre id="logsOut" class="muted"></pre>
+  </section>
+</main>
+<script src="/admin/audit.js"></script>
+</body>
+</html>

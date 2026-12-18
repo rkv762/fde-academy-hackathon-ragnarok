@@ -167,8 +167,9 @@ paths:
                 type: object
                 properties:
                   ok: {type: boolean}
-                  events_checked: {type: integer}
-                  first_break: {type: object, nullable: true, properties: {day: {type: string}, seq: {type: integer}}}
+                  files: {type: integer}
+                  events: {type: integer}
+                  first_break: {type: object, nullable: true, properties: {file: {type: string}, seq: {type: integer}, reason: {type: string}}}
         '401':
           description: Missing, invalid or wrong-type credential.
   /audit/register:
@@ -178,15 +179,44 @@ paths:
         - bearerAuth: []
       responses:
         '200':
-          description: Register entries (data-model 4.7) and the latest system.config fingerprint. No secrets.
+          description: Model and prompt register entries (data-model 4.7), as-of date, data version, commit id and configuration fingerprint. No secrets.
           content:
             application/json:
               schema:
-                type: array
-                items:
-                  $ref: '#/components/schemas/RegisterEntry'
+                type: object
+                properties:
+                  models: {type: array, items: {$ref: '#/components/schemas/RegisterEntry'}}
+                  prompts: {type: array, items: {type: object}}
+                  as_of_date: {type: string}
+                  data_version: {type: string}
+                  commit_id: {type: string}
+                  config_fingerprint: {type: string}
         '401':
           description: Missing, invalid or wrong-type credential.
+  /audit/caller:
+    get:
+      summary: Find a known person's request ids by their pseudonymous hash (admin only)
+      description: The server hashes the id it is given (query `user_id`); no id can be recovered from a hash. The id itself is never written to the audit trail.
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: The caller hash and the request ids under it.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  caller_hash: {type: string}
+                  requests: {type: array, items: {type: string}}
+        '401':
+          description: Missing, invalid or wrong-type credential.
+  /admin/audit:
+    get:
+      summary: Administrator audit view (static page; no data until an administrator token is entered)
+      responses:
+        '200':
+          description: HTML page, with its script at /admin/audit.js.
   /:
     get:
       summary: Demo page (static)

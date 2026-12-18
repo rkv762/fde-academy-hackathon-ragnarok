@@ -12,6 +12,8 @@ Restricted chunks live in a separate index that is loaded and searched only for 
 """
 from __future__ import annotations
 
+from ..audit import events as audit
+
 import json
 import re
 from dataclasses import dataclass, field
@@ -154,15 +156,25 @@ class Index:
                pool: int = 12) -> list[Hit]:
         q = tokens(expand_query(query))
         cands: list[tuple[dict, float]] = []
+        withheld = 0  # matching chunks this caller may not read (restricted, other people's, or too junior a role)
         if self._bm25 is not None:
             scores = self._bm25.get_scores(q)
             for c, s in zip(self._all, scores):
                 if s > 0 and self.eligible(c, caller, as_of, wording_version):
                     cands.append((c, float(s)))
+                elif s > 0 and (c.get("restricted") or c.get("subject_claim_no") or c.get("subject_customer_id")
+                                or ROLE_LEVEL[caller.role] < ROLE_LEVEL.get(c.get("min_role", "customer"), 0)):
+                    withheld += 1
         cands.sort(key=lambda x: -x[1])
         hits = [Hit(c, s) for c, s in cands[:pool]]
         hits = apply_authority(hits)
-        return hits[:k] if k else hits
+        out = hits[:k] if k else hits
+        audit.note("retrieval.run", stage="bm25_authority", filters_applied=["status", "dates", "wording_version", "restricted", "role", "subject"],
+                   source_ids=[f"{h.chunk['file_name']}, {h.chunk['locator']}" for h in out], eligible_count=len(cands))
+        if withheld:
+            audit.note("auth.decision", resource_type="document", outcome="denied", allowed=False, count=withheld,
+                       reason_code="DOCUMENT_NOT_ELIGIBLE")
+        return out
 
 
 # ---- authority order ----------------------------------------------------------------------------------

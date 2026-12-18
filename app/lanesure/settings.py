@@ -67,6 +67,9 @@ class Settings:
     audit_dir: Path = Path("audit")
     audit_hash_resources: bool = False
     alert_thresholds: dict[str, int | None] = field(default_factory=dict)
+    alert_window_s: int = 60
+    ledger_file: Path | None = None  # the writable spend ledger; defaults to <audit_dir>/spend-ledger.json
+    model_prices: dict[str, tuple[float, float]] = field(default_factory=dict)  # model id -> USD per million tokens (in, out); TBD
     rate_limit_per_credential: int | None = None  # per minute; TBD until measured (T071)
     rate_limit_per_source: int | None = None
     auth_failure_limit_per_source: int | None = None  # failed credential checks per minute before an alert; TBD
@@ -93,6 +96,15 @@ def parse_llm_chain(raw: str) -> list[tuple[str, str, str]]:
     return out
 
 
+def _prices(raw: str) -> dict[str, tuple[float, float]]:
+    """MODEL_PRICES is a JSON object {"model id": [USD per million tokens in, out]}; empty until the models are chosen."""
+    import json
+    try:
+        return {k: (float(v[0]), float(v[1])) for k, v in json.loads(raw).items()} if raw.strip() else {}
+    except (ValueError, TypeError, IndexError, AttributeError):
+        return {}
+
+
 def load_settings() -> Settings:
     load_env_file()
     data_dir = Path(os.environ.get("DATA_DIR") or REPO_ROOT / "data")
@@ -117,8 +129,11 @@ def load_settings() -> Settings:
         audit_dir=Path(os.environ.get("AUDIT_DIR") or "audit"),
         audit_hash_resources=_bool("AUDIT_HASH_RESOURCES", False),
         alert_thresholds={
-            k: _int(f"ALERT_{k.upper()}", None) for k in ("denied_access", "injection", "validation_failures")
+            k: _int(f"ALERT_{k.upper()}", None) for k in ("denied_access", "injection", "validation_failures", "fallback")
         },
+        alert_window_s=_int("ALERT_WINDOW_S", 60) or 60,
+        ledger_file=Path(os.environ["LEDGER_FILE"]) if os.environ.get("LEDGER_FILE") else None,
+        model_prices=_prices(os.environ.get("MODEL_PRICES", "")),
         rate_limit_per_credential=_int("RATE_LIMIT_PER_CREDENTIAL", None),
         rate_limit_per_source=_int("RATE_LIMIT_PER_SOURCE", None),
         auth_failure_limit_per_source=_int("AUTH_FAILURE_LIMIT_PER_SOURCE", None),

@@ -278,6 +278,10 @@ def main(argv=None):
         by.setdefault((d.doc_type, d.status, d.read_quality), 0)
         by[(d.doc_type, d.status, d.read_quality)] += 1
     print(f"files {summ['files']} · chunks {len(chunks)} · unchanged {summ['unchanged']}")
+    from ..audit import events as audit
+    inv = json.loads((out_dir / "inventory.json").read_text(encoding="utf-8"))["files"]
+    audit.emit(s.audit_dir, "ingest.run", request_id="", files_read=summ["files"] - summ["unchanged"], files_skipped=summ["unchanged"],
+               files_unreadable=len(summ["unreadable"]), file_hashes=[str(e["hash"])[:12] for e in inv])
     for (t, st, q), n in sorted(by.items()):
         print(f"  {t:<18} {st:<14} {q:<9} {n}")
     for u in summ["unreadable"]:

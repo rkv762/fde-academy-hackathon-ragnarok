@@ -2,10 +2,17 @@
 and a client for the API with a stand-in identity so tests need no real token (security tests use real tokens)."""
 from __future__ import annotations
 
+import os
 import sqlite3
+import tempfile
 from pathlib import Path
 
 import pytest
+
+# Tests never write the audit trail or the spend ledger into the repository: point them at a throw-away directory.
+_AUDIT_TMP = tempfile.mkdtemp(prefix="lanesure-audit-")
+os.environ["AUDIT_DIR"] = _AUDIT_TMP
+os.environ["LEDGER_FILE"] = str(Path(_AUDIT_TMP) / "ledger.json")
 
 ROOT = Path(__file__).resolve().parents[1]
 DB_PATH = ROOT / "data" / "database" / "lanesure_claims.db"
