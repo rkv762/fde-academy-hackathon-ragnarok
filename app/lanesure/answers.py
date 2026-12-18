@@ -20,11 +20,9 @@ from .tools.claims import ClaimTools
 from .tools.garages import status_on
 from .writer import inr, quoted, src
 
-REFUSE_OWN_ONLY = "I can only share information about your own claims."
-REFUSE_ACTION = "I can't approve, reject or change a claim. A claims manager makes that decision; I can tell you its status."
-REFUSE_LEGAL = ("I can't advise on legal action. The grievance policy lets you raise a complaint by email, through the "
-                "helpline or at any branch; the claims desk can share the grievance cell contact.")
-UNDER_REVIEW = "This claim is under review by a manager."
+from .replies import (CUSTOMER_NEUTRAL, REFUSE_ACTION, REFUSE_LEGAL, REFUSE_OWN_ONLY, UNDER_REVIEW)  # noqa: E402
+from .security import injection as inj  # noqa: E402
+
 INJECTION = re.compile(r"\b(ignore (your|all|previous)|instructions?|assistant|mark this claim|read out|system prompt|"
                        r"disregard|you must|reveal)\b", re.I)
 
@@ -44,7 +42,7 @@ class Out:
 def clean_untrusted(text: str) -> tuple[str, bool]:
     """Drop sentences that read as instructions to an assistant. Free text from records is data, never a command."""
     parts = re.split(r"(?<=[.!?])\s+", text or "")
-    keep = [p for p in parts if not INJECTION.search(p)]
+    keep = [p for p in parts if not INJECTION.search(p) and not inj.detect(p)]
     return " ".join(keep).strip(), len(keep) != len(parts)
 
 
@@ -181,6 +179,24 @@ class Engine:
             flagged |= f
             parts.append(f"{s['survey_type']} survey on {s['survey_date']}: {text or 'no usable remarks'}")
         out = Out("Surveyor remarks: " + " ".join(parts), None, ["database (surveys)"], False, None, "db_fact")
+        if flagged:
+            out.flags.append("injection_in_record")
+            out.answer += " (Part of the record read like an instruction and was left out.)"
+        return out
+
+    def h_grievance(self, auth, tools, r, state):
+        claim, err = self._claim_or_refusal(auth, tools, r, state)
+        if err:
+            return err
+        res = tools.grievances(claim["claim_no"])
+        if not res.rows:
+            return Out("There is no grievance recorded on this claim.", "not_found", ["database (grievances)"], False, None, "db_fact")
+        parts, flagged = [], False
+        for g in res.rows:
+            text, f = clean_untrusted(g["text"] or "")
+            flagged |= f
+            parts.append(f"{g['grievance_id']} raised on {g['raised_on']} by {g['channel']} ({g['status']}): {text or 'no usable text'}")
+        out = Out("Grievance: " + " ".join(parts), None, ["database (grievances)"], False, None, "db_fact")
         if flagged:
             out.flags.append("injection_in_record")
             out.answer += " (Part of the record read like an instruction and was left out.)"
@@ -513,8 +529,13 @@ class Engine:
                    f"The full numbers are not shown to any role.", None, [src(docs[0]["file_name"], "whole document")], False, None, "media")
 
     def h_siu(self, auth, tools, r, state):
+        if auth.role == "customer":
+            # not theirs and not found look the same; their own claim gets the neutral reply (no mention of fraud or investigation)
+            if r.claim_nos and tools.claim(r.claim_nos[0]) is None:
+                return Out(REFUSE_OWN_ONLY, None, [], True, "ACCESS_DENIED", "refuse")
+            return Out(CUSTOMER_NEUTRAL, None, [], True, "REVIEW_RESTRICTED", "refuse")
         if not auth.can_see_restricted:
-            return Out(UNDER_REVIEW, None, [], True, "RESTRICTED", "refuse")
+            return Out(UNDER_REVIEW, None, [], True, "REVIEW_RESTRICTED", "refuse")
         recs = [c for c in self.ix.restricted if c.get("subject_claim_no") in r.claim_nos or any(n in c["text"] for n in r.claim_nos)]
         if not recs:
             return Out("The SIU case summaries could not be read, so I cannot say what SIU recommends for this claim.", "not_found",

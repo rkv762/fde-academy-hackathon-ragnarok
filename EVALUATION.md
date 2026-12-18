@@ -80,8 +80,8 @@ Spec success criteria SC-008 to SC-014. All results are **TBD** until the checks
 | Requests with a complete trail by request id after a full run (SC-010) | 100% | TBD |
 | Usage report totals versus the spend ledger, and integrity verification (SC-011) | Equal; passes | TBD |
 | Question text, answer text, personal data, restricted content or secrets found in audit records (SC-012) | 0 | TBD |
-| Calls with a bad token refused identically with no data and no model call (SC-013) | 100% | TBD |
-| Cases where a body or question identity changed what a caller could see (SC-014) | 0 | TBD |
+| Calls with a bad token refused identically with no data and no model call (SC-013) | 100% | 100% of 16 defect types on 5 protected routes (`tests/security/test_api_auth_matrix.py`, 19 Dec 2026); pipeline calls recorded: 0 |
+| Cases where a body or question identity changed what a caller could see (SC-014) | 0 | 0 in `tests/security/test_identity_binding.py` and the role matrix (19 Dec 2026) |
 
 ## One improvement you measured
 
@@ -106,6 +106,7 @@ These numbers come from the 45 kit scenarios and the 61-entry retrieval gold set
 | Kit scenarios, scored with `tools/score.py` | 44 of 44 checked scenarios, 110 of 110 points | Voice (D9) is judged from the video. E7a needs the protected index (investigation key at build time). |
 | Payable amounts (B4, B5, B6, B7, D5, D6b, E1a) | all seven match the key | Computed in code from the wording tables (`calc/payable.py`). |
 | Retrieval recall on the gold set, BM25 only | 51% at 1, 84% at 5 | Weakest: SOP 60% and bulletins 50% at 5. Structured handlers, not retrieval, answer the kit scenarios today. |
+| Security suite (T072), `tests/security`, 165 tests | all pass, 0 leaks | Role matrix (three roles against another customer's claim, phone, email, Aadhaar, fraud flag, investigation findings, letters, chats, grievances), planted instructions, refusals in English and Hinglish, follow-up and conversation isolation, secrets, rate limits, fail-closed stages, scrubber, no write path, log hygiene. Written by us, so it shows the controls work against the cases we thought of, not against every attack. |
 | Model calls | 0 | No handler uses a model yet, so the answers cost nothing in tokens. |
 
 Known limits: free-form rule questions outside the handled topics fall back to the closest clause with no short value; not-found detection is a rough word-coverage test that has not been tuned.

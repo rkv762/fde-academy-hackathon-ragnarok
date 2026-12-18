@@ -104,6 +104,9 @@ def built_index():
 
     import os
 
+    from lanesure.settings import load_env_file
+
+    load_env_file()  # picks up SIU_PDF_KEY from the gitignored app/.env so a local run never replaces a protected index
     root = Path(__file__).resolve().parents[1]
     # When SIU_PDF_KEY is set (a local protected build), tests build protected so the investigation scenario can run.
     key = os.environ.get("SIU_PDF_KEY")

@@ -8,18 +8,20 @@ is sent, never a wrong or empty answer (spec FR-025). Stage bodies are filled in
 from __future__ import annotations
 
 import asyncio
+import re
 import time
 from dataclasses import dataclass, field
 from typing import Callable
 
-from . import replies
+from . import guard, replies
 from .logging import RequestSummary, caller_hash, emit_summary
 from .schemas import AnswerEnvelope, envelope
+from .security import injection
 from .security.access import Authorisation
 from .settings import Settings
-from .router import Routed, route as route_question
+from .router import Routed, detect_language, route as route_question
 from .state import ConversationState, ConversationStore
-from .validate import check_excerpts, check_sources, scrub_envelope
+from .validate import check_excerpts, check_sources, leaks_restricted, scrub_envelope
 
 
 @dataclass
@@ -61,12 +63,30 @@ class RequestContext:
 Stage = Callable[[RequestContext], None]
 
 
-def stage_guard(ctx: RequestContext) -> None:  # replaced in task T058 (guard, injection screen, refusals)
-    return
+FOLLOW_UP = re.compile(r"^\s*(and|also|what about|how about|same for|what of)\b", re.I)
+CLAIM_INTENTS = {"claim_status", "approver", "remarks", "contact", "grievance", "calculation", "odometer", "survey_need", "letter_fact"}
+_GUARD_REPLIES = {"action": ("REFUSE_ACTION", "ACTION_NOT_ALLOWED"), "legal": ("REFUSE_LEGAL", "LEGAL_ADVICE"),
+                  "other_insurer": ("REFUSE_OTHER_INSURER", "OTHER_INSURER"), "secret": ("REFUSE_SECRET", "SECRET_REQUEST")}
+
+
+def stage_guard(ctx: RequestContext) -> None:
+    """Screen the question before any tool runs. Instruction-like text in a question is flagged and treated as data
+    (nothing here ever obeys it); refusals use fixed texts. Any error ends the request with a safe reply (see _run)."""
+    ctx.injection_flags += [f"question_{f}" for f in injection.detect(ctx.question)]
+    verdict = guard.check(ctx.question)
+    if verdict.kind:
+        name, code = _GUARD_REPLIES[verdict.kind]
+        language = "hinglish" if detect_language(ctx.question) == "hinglish" or guard.HINGLISH_ACTION.search(ctx.question) else "en"
+        ctx.finish(envelope(replies.pick(name, language), None, [], True), "refuse", code)
 
 
 def stage_route(ctx: RequestContext) -> None:
     ctx.routed = route_question(ctx.question, ctx.settings.as_of_date)
+    # a short follow-up that names a claim ("and what about CL-...?") repeats the last question about it; access is
+    # re-checked for the newly named claim by the data layer, never inherited from the earlier turn (spec FR-029)
+    if ctx.routed.intent == "rule" and ctx.routed.claim_nos and ctx.state.last_intent in CLAIM_INTENTS \
+            and FOLLOW_UP.search(ctx.question):
+        ctx.routed.intent = ctx.state.last_intent
     ctx.route = ctx.routed.intent
     if ctx.routed.unresolved_date:
         ctx.finish(envelope("Which date do you mean? Please give the day, for example 5 December 2026.", None, [], False), "clarify")
@@ -96,7 +116,14 @@ def stage_validate(ctx: RequestContext) -> None:
             ctx.answer, bad2 = check_excerpts(ctx.answer, ctx.used_chunks)
             ctx.injection_flags += [f.lower() for f in bad + bad2]
         ctx.answer, findings = scrub_envelope(ctx.answer, ctx.auth)
-        if findings:
+        if findings == ["excerpt_dropped"]:
+            ctx.injection_flags.append("excerpt_dropped")
+        elif findings:
+            ctx.refusal_reason = "OUTPUT_BLOCKED"
+        restricted = getattr(getattr(ctx.engine, "ix", None), "restricted", []) if ctx.engine is not None else []
+        if not ctx.auth.can_see_restricted and (any(c.get("restricted") for c in ctx.used_chunks)
+                                                or leaks_restricted(ctx.answer.answer, restricted)):
+            ctx.answer = envelope(replies.INTERNAL)
             ctx.refusal_reason = "OUTPUT_BLOCKED"
 
 

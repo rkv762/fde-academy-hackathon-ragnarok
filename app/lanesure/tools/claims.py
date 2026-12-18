@@ -35,6 +35,9 @@ class ClaimTools:
     def surveys(self, claim_no: str) -> sql.QueryResult:
         return sql.run(self.conn, self.auth, "surveys_for_claim", {"claim_no": claim_no})
 
+    def grievances(self, claim_no: str) -> sql.QueryResult:
+        return sql.run(self.conn, self.auth, "grievances_for_claim", {"claim_no": claim_no})
+
     def contact(self, customer_id: str) -> dict | None:
         return self._one("customer_contact", customer_id=customer_id)
 

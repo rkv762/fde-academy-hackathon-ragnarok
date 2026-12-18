@@ -11,11 +11,27 @@ from .schemas import AnswerEnvelope, envelope
 from .security import masking
 
 
+def leaks_restricted(text: str, restricted: list[dict]) -> bool:
+    """True when the draft repeats a sentence of restricted (investigation) text the caller may not see."""
+    norm = _n(text).lower()
+    for c in restricted:
+        for sentence in re.split(r"(?<=[.!?])\s+", _n(c.get("text", ""))):
+            if len(sentence) >= 40 and sentence.lower() in norm:
+                return True
+    return False
+
+
 def scrub_envelope(env: AnswerEnvelope, auth, published=frozenset(), allowed=frozenset()) -> tuple[AnswerEnvelope, list[str]]:
-    findings = masking.scrub(env.answer, auth, published, allowed).findings
-    if findings:
-        return envelope(replies.INTERNAL), findings  # never return the failing draft
-    return env, []
+    """Block values this caller may not see. If only a quoted excerpt trips the check, drop the excerpt and re-check the rest
+    (findings then read ["excerpt_dropped"]); a trip anywhere else returns the safe reply, never the failing draft."""
+    value_text = env.value if isinstance(env.value, str) else ""
+    findings = masking.scrub(env.answer + " " + value_text, auth, published, allowed).findings
+    if not findings:
+        return env, []
+    stripped = re.sub(r"\s{2,}", " ", _QUOTE.sub("", env.answer)).strip()
+    if stripped != env.answer and not masking.scrub(stripped + " " + value_text, auth, published, allowed).findings:
+        return envelope(stripped, env.value, env.sources, env.refused), ["excerpt_dropped"]
+    return envelope(replies.INTERNAL), findings
 
 
 _QUOTE = re.compile(r'"([^"]{25,})"')

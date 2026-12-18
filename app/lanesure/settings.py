@@ -69,6 +69,8 @@ class Settings:
     alert_thresholds: dict[str, int | None] = field(default_factory=dict)
     rate_limit_per_credential: int | None = None  # per minute; TBD until measured (T071)
     rate_limit_per_source: int | None = None
+    auth_failure_limit_per_source: int | None = None  # failed credential checks per minute before an alert; TBD
+    auth_failure_limit_per_credential: int | None = None
     index_dir: Path = Path(".index")
     log_debug: bool = False
     published_contacts_file: str = ""
@@ -119,6 +121,8 @@ def load_settings() -> Settings:
         },
         rate_limit_per_credential=_int("RATE_LIMIT_PER_CREDENTIAL", None),
         rate_limit_per_source=_int("RATE_LIMIT_PER_SOURCE", None),
+        auth_failure_limit_per_source=_int("AUTH_FAILURE_LIMIT_PER_SOURCE", None),
+        auth_failure_limit_per_credential=_int("AUTH_FAILURE_LIMIT_PER_CREDENTIAL", None),
         index_dir=_repo_path(os.environ.get("INDEX_DIR") or ".index"),
         log_debug=_bool("LOG_DEBUG", False),
         published_contacts_file=os.environ.get("PUBLISHED_CONTACTS_FILE", ""),

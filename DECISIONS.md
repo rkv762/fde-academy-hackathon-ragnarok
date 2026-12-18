@@ -36,3 +36,11 @@
 - **Chosen because:** the team knows AWS, and the kit allows any host that runs the Dockerfile. FastAPI also gives `/docs` for judges. Secrets go in AWS Secrets Manager or the service's secret settings, and logs go to CloudWatch as one JSON line per request with route, sources, latency and token use, and no raw personal data. Deploy time and startup time: **TBD**.
 - **Trade-off:** more cloud setup than the preferred Cloud Run route and a new-account setup delay.
 - **Revisit when:** deployment friction costs more than an hour, in which case use the kit's Cloud Run command instead.
+
+## Decision 6: Screen requests with fixed rules first, refuse with fixed texts, and never let a model decide who may see what
+
+**What we chose.** `guard.py` checks every question before any tool runs, with plain pattern rules: change requests (approve, reject, reopen, change X to Y, in English and Hinglish), legal advice, other-insurer comparisons and requests for passwords or keys. A refusal is a fixed text marked `refused: true`; the reason code is logged, not returned. Questions that only ask who may approve, or ask for a status update, are answered. Instruction-like text in a question, a survey remark or a grievance is flagged and left out; nothing ever obeys it. Who can see which record is decided by the data layer, never by this screen, so a missed pattern cannot grant access.
+
+**Why.** The kit scenarios C2 and C3 expect refusals, and a refusal must not leak. Rules are free, repeatable and testable. The cost is wording we did not think of: the held-out questions will show how many.
+
+**Rate limits.** Per credential and per source, per minute, answered with a safe 429 reply and `Retry-After`. The values are **TBD**: they must be set after the first full scoring run so the kit runner's 90 questions plus several judges never hit them (T071 sizing rule). Until set, nothing is limited.

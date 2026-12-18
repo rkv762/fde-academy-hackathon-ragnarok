@@ -23,7 +23,8 @@ STATUSES = {"referred": ["waiting for a claims manager", "referred", "awaiting a
             "surveyed": ["surveyed"], "intimated": ["intimated", "newly intimated"]}
 _HINGLISH = {"kitna", "kitni", "mein", "mere", "meri", "hai", "hain", "katega", "kya", "kaise", "nahi", "aur", "paisa",
              "kab", "kaun", "milega", "milegi", "mera", "apna", "wala", "kitne", "bataiye", "batao", "ke", "ki", "ka", "pe",
-             "agar", "toh", "tak", "se", "ko"}
+             "agar", "toh", "tak", "se", "ko", "karo", "kardo", "kijiye", "dijiye", "karein", "karna", "chahiye", "sakta", "sakte",
+             "batayein", "abhi", "zara"}
 
 
 @dataclass
@@ -117,6 +118,8 @@ def route(question: str, today: date = date(2026, 12, 18)) -> Routed:
         r.intent = "chat_time"
     elif re.search(r"\bcomplain\w*\b|\bgrievance\b", low) and re.search(r"\b(by what date|resolve|deadline|when must)\b", low):
         r.intent = "complaint_deadline"
+    elif re.search(r"\b(grievance|complaint)s?\b", low) and r.claim_nos and re.search(r"\b(say|says|said|text|describe|details?|what|show|read)\b", low):
+        r.intent = "grievance"
     elif re.search(r"\b(physical survey|referred to a claims manager|refer(red)? to a claims manager)\b", low) and r.claim_nos:
         r.intent = "survey_need"
     elif re.search(r"\bintimated on time\b|\bon time\b.*\bintimat|\bintimat\w+ (several|late|after)\b", low) and r.claim_nos:

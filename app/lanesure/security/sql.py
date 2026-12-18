@@ -60,6 +60,9 @@ TEMPLATES: dict[str, Template] = {
     "grievances_for_customer": Template(
         "SELECT g.* FROM grievances g WHERE g.customer_id = :customer_id AND "
         "(:all_rows = 1 OR g.customer_id = :cid) ORDER BY g.raised_on", untrusted=("text",)),
+    "grievances_for_claim": Template(
+        "SELECT g.* FROM grievances g JOIN claims c ON c.claim_no = g.claim_no JOIN policies p ON p.policy_no = c.policy_no "
+        f"WHERE g.claim_no = :claim_no AND {_SCOPE} ORDER BY g.raised_on", untrusted=("text",)),
     "customer_contact": Template(
         "SELECT cu.customer_id, cu.full_name, cu.phone, cu.email, cu.city, cu.preferred_language FROM customers cu "
         "WHERE cu.customer_id = :customer_id AND (:all_rows = 1 OR cu.customer_id = :cid)"),

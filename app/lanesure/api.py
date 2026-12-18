@@ -22,8 +22,10 @@ from .audit import events as audit
 from .auth.limits import FailureThrottle
 from .auth.tokens import AuthError, Credential, TokenVerifier
 from .pipeline import Pipeline
-from .schemas import AskRequest
+from . import replies
+from .schemas import AskRequest, envelope
 from .security.access import IdentityMismatch, InvalidRole, authorisation_from_credential
+from .security.limits import RateLimiter
 from .settings import Settings, load_settings
 
 Verifier = Callable[..., Credential]
@@ -57,7 +59,8 @@ def create_app(verifier: Verifier | None = None, settings: Settings | None = Non
     app.state.settings = settings
     app.state.verify = verifier or TokenVerifier.from_settings(settings)
     app.state.pipeline = pipeline or Pipeline(settings)
-    throttle = FailureThrottle(settings.rate_limit_per_source, settings.rate_limit_per_credential)
+    limiter = RateLimiter(settings.rate_limit_per_credential, settings.rate_limit_per_source)
+    throttle = FailureThrottle(settings.auth_failure_limit_per_source, settings.auth_failure_limit_per_credential)
 
     def source_hash(request: Request) -> str:
         host = request.client.host if request.client else "unknown"
@@ -124,7 +127,13 @@ def create_app(verifier: Verifier | None = None, settings: Settings | None = Non
         credential = check(request, "/ask", ("user", "application"), "ask")
         if credential is None:
             return unauthorized()
-        # 2. body
+        # 2. rate limit, counted separately for each credential and each source (a safe reply, not a refusal)
+        if not limiter.allow(f"{credential.typ}:{credential.sub}", source_hash(request)):
+            audit.emit(settings.audit_dir, "security.alert", kind="rate_limited", route="/ask", token_type=credential.typ,
+                       application=credential.sub if credential.typ == "application" else None)
+            return JSONResponse(envelope(replies.RATE_LIMITED).model_dump(), status_code=429,
+                                headers={"Retry-After": "30", **NO_STORE})
+        # 3. body
         raw = await request.body()
         if len(raw) > MAX_BODY_BYTES:
             return JSONResponse({"detail": "Request too large"}, status_code=413, headers=NO_STORE)
@@ -135,7 +144,7 @@ def create_app(verifier: Verifier | None = None, settings: Settings | None = Non
             body = AskRequest.model_validate(payload)
         except (ValueError, ValidationError, RecursionError):
             return JSONResponse({"detail": "Invalid request"}, status_code=422, headers=NO_STORE)
-        # 3. identity from the credential only
+        # 4. identity from the credential only
         try:
             auth = authorisation_from_credential(credential, body.user)
         except AuthError:
@@ -144,7 +153,7 @@ def create_app(verifier: Verifier | None = None, settings: Settings | None = Non
             audit.emit(settings.audit_dir, "credential.check", outcome="forbidden", reason=type(e).__name__, route="/ask",
                        token_type=credential.typ, application=credential.sub if credential.typ == "application" else None)
             return JSONResponse({"detail": "Forbidden"}, status_code=403, headers=NO_STORE)
-        # 4. pipeline
+        # 5. pipeline
         request_id = uuid.uuid4().hex
         env = await app.state.pipeline.handle(auth, body.question, body.conversation_id, request_id)
         return JSONResponse(env.model_dump(), headers={"X-Request-Id": request_id, **NO_STORE})
