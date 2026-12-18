@@ -32,7 +32,7 @@
 ## Notes
 
 - Validated on 2026-12-18 in one pass; nothing failed.
-- SC-007 depends on a daily spending limit that the owner has not set. It is recorded as an assumption, not invented, and should be settled in `/speckit-clarify` or `/speckit-plan`.
-- The spec is an umbrella: it lists five stories (P1 answers, P1 privacy, P2 amounts, P3 Hinglish and follow-ups, P4 voice). Plan and tasks may deliver it in slices, but approval to implement is still per the constitution.
+- SC-007's daily spending limit was unset at first validation; the owner set it to US$5 per day in `/speckit-clarify` (2026-12-18), recorded in the spec's Clarifications and FR-028.
+- The spec is an umbrella: at first validation it listed five stories; it now has seven (audit and governance, and an authenticated API, were added on 2026-12-19; see the README change log). Plan and tasks may deliver it in slices, but approval to implement is still per the constitution.
 - Acceptance scenarios mention specific figures (Rs 23,500 / 23,600; 75% of insured value; 7 days / 48 hours; wording dates) because they are business rules from the kit, not technology choices.
 - The wider spec was written without reading the restricted investigation file's contents; none are reproduced.
