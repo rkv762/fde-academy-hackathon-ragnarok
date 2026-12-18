@@ -82,7 +82,7 @@ Everything else returns 404. Unused methods return 405. No route accepts a write
 | HTTPS only | The deployed service refuses or redirects plain HTTP; HSTS set; certificates by the host |
 | No wildcard cross-origin access | The demo page is served from the same origin, so cross-origin calls are not enabled; no `*` |
 | Response headers | `Cache-Control: no-store` on API responses, `X-Content-Type-Options: nosniff`, frame embedding denied, a restrictive content policy on the demo page |
-| Request limits | Maximum body size, JSON depth and question length; request timeout; per-credential and per-source rate limits |
+| Request limits | Maximum body size, JSON depth and question length; request timeout; per-credential and per-source rate limits, sized so a full scoring run of the kit's scorer (about 45 questions, twice back to back) and several judges at once are never limited; values TBD until measured |
 | Failed-attempt throttling | Repeated failed authentication from one source is throttled and raises a `security.alert` |
 | Secrets | Public verification keys, issuer and audience in settings; no private signing key anywhere on the service |
 | Dependencies | A maintained token library and web framework; versions pinned; no custom crypto |

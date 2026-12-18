@@ -104,9 +104,9 @@ sequenceDiagram
     participant T as Tools and calculator
     participant L as Model gateway
     participant V as Validator
-    U->>API: question, user id and role, conversation id
+    U->>API: question, conversation id, bearer token (verified first, see 3a)
     API->>G: validate, size, rate, injection, intent
-    G->>Z: build Authorisation from request (not from text)
+    G->>Z: build Authorisation from the verified token (never from the body or the text)
     Z->>R: role scope, masking, restricted flag
     R->>T: claim number found in question
     T->>T: object-level check: claim belongs to caller
@@ -165,9 +165,9 @@ sequenceDiagram
 
 ```mermaid
 flowchart TD
-    A["Question arrives"] --> B{"Role known and valid?"}
-    B -- no --> R1["Refuse: invalid caller"]
-    B -- yes --> C["Build Authorisation from request"]
+    A["Question arrives"] --> B{"Token verified and role valid?"}
+    B -- no --> R1["Refuse: 401 or 403, nothing read"]
+    B -- yes --> C["Build Authorisation from the verified token"]
     C --> D{"Action: approve, reject,<br/>change, reopen?"}
     D -- yes --> R2["Refuse: a Claims Manager does that"]
     D -- no --> E{"Legal advice or<br/>other insurer?"}

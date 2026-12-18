@@ -96,9 +96,9 @@ Diagrams in [architecture.md](./architecture.md): system context, the enterprise
 
 ```mermaid
 flowchart TB
-    U(["Customer, executive, manager"]) --> E["Edge: schema, size, rate limit, 60 s deadline"]
+    U(["Customer, executive, manager"]) --> E["Edge: token check, schema, size, rate limit, 60 s deadline"]
     E --> G["Input guardrails: injection screen, action, legal and other-insurer intents"]
-    G --> Z["Authorisation object + owner-bound conversation state"]
+    G --> Z["Authorisation object from the verified token + owner-bound conversation state"]
     Z --> R["Router: rules first, cheap model only if needed"]
     R --> T["Capabilities in code: read-only SQL, calculator, retriever, garage status"]
     T --> W["Writer: template or cheap model from verified facts"]
@@ -116,9 +116,9 @@ Layered and **fail closed** (a check that cannot run ends the request with a saf
 
 | Layer | Guardrails |
 |---|---|
-| Edge | Schema and size limit, known role, per-caller rate limit, 60-second deadline |
+| Edge | Token verification before the body is parsed, role from the token, schema and size limit, per-credential and per-source rate limits (sized so a full scoring run and several judges are never limited), 60-second deadline |
 | Input | Injection screen, approve-or-change, legal-advice and other-insurer screens |
-| Identity | Authorisation object before any tool; object-level ownership check |
+| Identity | Authorisation object built from the verified token before any tool; body identity must match the token; object-level ownership check |
 | Retrieval | Eligibility filter before ranking (status, as-of date, wording version, role, subject visibility); authority order; cross-references |
 | Tool | Read-only connection; whitelisted parameterised statements; untrusted free text quoted |
 | Generation | Fixed prompts; at most two calls; structured output |
@@ -187,10 +187,15 @@ app/
 ├── requirements.txt          # kit file, extended
 ├── .env.example              # kit file, extended (no secrets)
 ├── lanesure/
+│   ├── settings.py           # settings from environment; limits, dates, paths
+│   ├── schemas.py            # request and response models per the OpenAPI contract
+│   ├── replies.py            # fixed refusal and notice texts (English and Hinglish)
 │   ├── api.py                # POST /ask (X-Request-Id), GET /health, GET /logs and GET /audit/* (admin), serves the page
-│   ├── pipeline.py           # guard -> route -> authorise -> fetch -> write -> validate
+│   ├── pipeline.py           # token check -> guard -> authorise -> route -> fetch -> write -> validate -> log
 │   ├── guard.py              # request validation, injection and intent screens, refusal replies
 │   ├── router.py             # rules first, cheap model for the rest; Hinglish normalisation
+│   ├── router_rules.py       # rule-based Hinglish and intent phrasings (work at the spend cap)
+│   ├── writer.py             # templates and model phrasing from verified facts
 │   ├── state.py              # conversation state, access re-check on resource change
 │   ├── auth/
 │   │   ├── tokens.py         # verification: pinned algorithm, keys by id, issuer, audience, expiry, type, scope
@@ -198,6 +203,8 @@ app/
 │   │   ├── revocation.py     # reloadable revocation list
 │   │   └── limits.py         # failed-attempt throttle per source and credential
 │   ├── security/
+│   │   ├── injection.py      # injection pattern detection and flagging
+│   │   ├── limits.py         # request-size limits and per-credential, per-source rate limits
 │   │   ├── access.py         # role policy, Authorisation object, record predicates
 │   │   ├── masking.py        # phone, email, Aadhaar masking; output scrubber; secret patterns
 │   │   └── sql.py            # read-only connection, whitelisted templates only
@@ -207,11 +214,15 @@ app/
 │   │   └── authority.py      # approval authority by payable amount
 │   ├── calc/
 │   │   ├── wording.py        # wording version from policy start date
+│   │   ├── depreciation.py   # depreciation by material and completed vehicle months
+│   │   ├── addons.py         # Zero Depreciation allowance, exclusions, consumables cap
 │   │   ├── payout.py         # payable amount, total loss, add-ons, consumables cap
 │   │   └── tables.py         # structured rate, depreciation, labour, towing tables
 │   ├── ingest/
 │   │   ├── run.py            # builds .index/ from data/documents
 │   │   ├── pdf.py  docx.py  xlsx.py  csvmd.py  ocr.py  audio.py
+│   │   ├── vision.py         # optional per-file vision fallback for images OCR cannot read
+│   │   ├── tables.py         # structured table and garage-event builders
 │   │   ├── chunk.py          # clause-aware chunks with parent links
 │   │   └── metadata.py       # type, version, dates, status, authority, restricted, min_role
 │   ├── retrieval/
@@ -221,6 +232,7 @@ app/
 │   ├── llm/
 │   │   ├── client.py         # chain with fallback, timeouts, usage capture
 │   │   ├── budget.py         # US$5/day ledger and cap behavior
+│   │   ├── cache.py          # request cache (key and value per data-model.md)
 │   │   └── prompts.py        # fixed prompts; retrieved text only in a quoted data slot
 │   ├── validate.py           # amount, citation and leak checks
 │   ├── logging.py            # request summary line derived from response.sent
@@ -239,13 +251,23 @@ tests/
 ├── security/                 # three roles x leak targets; injection cases
 ├── audit/                    # trail completeness, model-call records, usage vs ledger, integrity, privacy, admin access
 ├── retrieval/                # gold-set recall at 1 and 5 by source type
+├── ingest/                   # inventory: every file indexed or marked unreadable
+├── conftest.py               # fixtures for the three roles' Authorisation objects and test tokens
 └── api/                      # contract tests against the running app
 
 eval/
 ├── dev.jsonl                 # dev split for tuning and model choice (with dev_key.jsonl)
 ├── questions.jsonl           # held-out questions in the kit's format (run once, frozen config)
 ├── key.jsonl
-└── retrieval_gold.jsonl
+├── dev_key.jsonl
+├── retrieval_gold.jsonl
+└── README.md                 # how the splits are made and the rule that held-out is run once
+
+tools/
+└── runner_auth.py            # copy of the kit runner that sends the Authorization header (kit files untouched)
+
+pytest.ini                    # test configuration
+Dockerfile                    # kit file, extended (public ingestion at build, protected at start)
 ```
 
 **Structure Decision**: a single Python service (Option 1 style) with a static page, because there is one endpoint, one deployable and four people working in parallel along the module boundaries in `contracts/internal-interfaces.md`. No separate frontend project and no database server.
