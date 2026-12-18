@@ -129,7 +129,7 @@ The response shape is fixed by the kit, so reason codes are logged, not returned
 
 | Code | Meaning |
 |---|---|
-| `ROLE_INVALID` | Unknown role in a request body for an application token |
+| `ROLE_INVALID` | Role in the request body is not one of the three roles, or is outside the application token's allow-list: refused with 403, logged, nothing read |
 | `ACCESS_DENIED` | Object-level or row-scope denial (covers "not yours" and "not found") |
 | `ACTION_NOT_ALLOWED` | Approve, reject, reopen or change request |
 | `LEGAL_ADVICE` | Legal advice request |

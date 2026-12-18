@@ -60,7 +60,7 @@ Responses to the caller are uniform: failures in steps 2 to 6 all return the sam
 ## 4. Where the token goes
 
 - **Header**: `Authorization: Bearer <token>`. This is the only accepted place by default.
-- **Query string**: off by default. An optional setting accepts a `application`-type token in the query for tools that cannot set headers; it is never accepted for `user` or `admin` tokens, the query string is stripped from every log and audit record, and enabling the setting is itself a recorded configuration event.
+- **Query string**: off by default. An optional setting accepts a `application`-type token in the query for tools that cannot set headers; it is never accepted for `user` or `admin` tokens, the query string is stripped from every log and audit record, and enabling the setting is itself a recorded configuration event. It may be enabled only while the hosting layer's access logs are turned off or strip the query string, checked on the live URL before the option is turned on.
 - Tokens never appear in logs, audit events, error bodies, the demo page's URL, `localStorage` or any file in the repository. The demo page keeps the token in session storage for the tab only.
 
 ## 5. Route access matrix

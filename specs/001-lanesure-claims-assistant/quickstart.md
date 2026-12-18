@@ -58,6 +58,7 @@ With test tokens issued by `python -m lanesure.auth.issue` (kept outside Git):
 3. With a customer token and a body naming a manager: expect 403; with no `user` in the body: expect the customer's own data only.
 4. With a customer or application token on `/audit/usage`, and an administrator token on `/ask`: expect refusals.
 5. Confirm `/health` and `/docs` need no token and show no data.
+6. If the query-token option is enabled: send one request with a throwaway application token in the query and confirm the token does not appear in the app's logs, the audit trail or the host's access logs; then revoke that token.
 
 ## 4a. Check the audit trail and usage
 

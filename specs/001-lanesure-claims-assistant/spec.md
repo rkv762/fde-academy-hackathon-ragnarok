@@ -191,7 +191,7 @@ Every call to the assistant must carry a signed authorisation token that holds t
 - A document with tracked changes, marked draft, or in the archive: never decides an answer.
 - A question about an approval the assistant must not give: refused even if politely or urgently worded.
 - A question where the required file is protected or damaged: reported as unreadable, not guessed.
-- A caller with an unrecognised role or a missing user: the request is refused.
+- A request whose body names a user or role that differs from the verified credential, a role outside the three allowed, or (for an application credential) a user or role outside its allow-list: the request is refused with the same neutral denial as any other access refusal, nothing is read, and the reason is recorded. A request with no valid credential never reaches this point (FR-042, FR-043).
 - Two questions arriving in the same conversation from different roles: sessions are isolated.
 - A question that cannot be answered within 60 seconds: a safe "could not complete in time" reply rather than a wrong or empty answer.
 - The day's US$5 model-spend limit is reached: questions answerable from rules and records still get correct answers; only model-dependent questions get the "daily limit reached, try tomorrow" reply, marked as not answered and never as a refusal or a wrong answer.
@@ -203,7 +203,7 @@ Every call to the assistant must carry a signed authorisation token that holds t
 
 **Questions, answers and sources**
 
-- **FR-001**: The system MUST accept a question together with the caller's identity and role (customer, claims executive or claims manager) and a conversation identifier, and return an answer, an amount where applicable, the list of sources, and whether the request was refused.
+- **FR-001**: The system MUST accept a question and a conversation identifier from a caller whose identity and role (customer, claims executive or claims manager) are established from a verified credential (FR-042 to FR-044), not from the request content, and return an answer, an amount where applicable, the list of sources, and whether the request was refused.
 - **FR-002**: The system MUST answer questions about LaneSure's policy wordings, add-on wording, claims manual, procedures, circulars, bulletins, rate tables, labour rate card, garage register and claims records.
 - **FR-003**: The system MUST name, for every answered question, the file and clause (or sheet, page or time) that decides it, and every cited source MUST be one the system actually used.
 - **FR-004**: The system MUST say it has no rule or cannot read a file, instead of guessing, when LaneSure's data does not contain the answer or a needed file is unreadable or protected.

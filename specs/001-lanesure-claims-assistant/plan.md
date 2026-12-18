@@ -30,6 +30,7 @@ Retrieval is built **in measured stages** (Principle VI): BM25 plus metadata fil
 - Reading files: `pypdf` (and `pdfplumber` for tables), `python-docx` (tracked changes read from the XML), `openpyxl` (hidden sheets, formulas), Tesseract (already in the kit image), `faster-whisper` for the recording, a vision-capable model only as a fallback for images OCR cannot read.
 - Retrieval: `rank-bm25`; a small local embedding model and a small local reranker run through an ONNX runtime library (no GPU, no heavy framework) **only if** the staged evaluation shows they help.
 - Models: OpenAI-compatible client against OpenRouter (paid key), configured through `LLM_CHAIN`; no model IDs are hard-coded.
+- Authentication: one maintained signed-token library (asymmetric algorithms, pinned algorithm list); its choice is recorded in research.md before use. The service holds public verification keys only.
 
 **Storage**: Claims database opened read-only (SQLite, `mode=ro` and `query_only`). Ingestion artifacts (chunks, metadata, BM25 and embedding indexes, structured tables, OCR and speech cache) in an `.index/` folder that is **not committed** (it holds restricted text). A separate small writable file for the daily spend ledger and request cache, never the claims database.
 
@@ -60,7 +61,7 @@ Retrieval is built **in measured stages** (Principle VI): BM25 plus metadata fil
 | VII. Cheap, bounded, observable | Cheap-first chain, spend cap, cache, local OCR and speech, a full audit trail with per-call model cost | **Pass** | Budget guard, request cache, deterministic paths, local ingestion, hash-chained redacted audit trail with model-call and cost records, ledger derived from it (see research R-06, R-07, R-14). |
 | VIII. Simplicity and scope discipline | Smallest thing that passes; no GraphRAG, fine-tuning, multi-agent | **Pass with tracked complexity** | One process, one endpoint, no vector database, no agent framework. Items that add weight are listed in Complexity Tracking and are conditional on measurement. |
 
-**Post-design re-check (after Phase 1)**: all eight still pass; the designed contracts add no write path, no new external service and no second endpoint beyond `/health`, the demo page and the admin log view.
+**Post-design re-check (after Phase 1 and the audit and API-security additions)**: all eight still pass. The contracts add no write path and no new external service. The extra routes are read-only and administrator-only (`/audit/*`, `/logs`); `/health`, the demo page and `/docs` are public and show no data; there is no login route. Principle III is met by token verification before any body parsing (api-security.md), and Principle VII by the redacted, hash-chained audit trail (governance-and-audit.md). The added weight is listed in Complexity Tracking below.
 
 ## Roles and Permissions
 
@@ -259,3 +260,6 @@ eval/
 | Audio transcription at ingestion | The helpline recording holds a scored fact (complaint date) | Skipping it would lose the scenario; done once, cached by file hash, local, no spend. |
 | Vision-model fallback for images | The rate-card table image and the handwritten note defeat plain OCR at low resolution | Higher-resolution OCR first; the vision call is made at ingestion only, once per file, and its output is cached. |
 | Two stores (read-only claims database and writable ledger file) | The spend cap must survive restarts | Keeping the ledger in memory would reset the cap on every restart; the ledger is a separate tiny file, never the claims data. |
+| Signed-token verification (US7) | No unauthorised direct call to the API; the role must not come from the request (owner request, constitution 1.1.0 Principle III) | A shared secret or trusted header was rejected: it cannot carry per-user identity and a leak mints any role. Kept small: one maintained token library, public keys only in the service, no login route, no identity provider. |
+| Hash-chained audit trail | Every event, access decision and model call must be recorded and checkable (owner request; spend cap depends on it) | Plain log lines: not tamper-evident and not queryable by request id. Kept small: append-only daily file plus a copy to standard output, no database, no log service of our own. |
+| Model and prompt register | Changes of model or prompt must be visible and tied to results | A note in DECISIONS.md only: not tied to each request. Kept small: one file written at start-up and at each configuration change. |
