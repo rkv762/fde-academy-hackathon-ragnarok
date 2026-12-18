@@ -139,7 +139,7 @@ The response shape is fixed by the kit, so reason codes are logged, not returned
 | `RATE_LIMITED`, `TIMEOUT`, `LIMIT_REACHED` | Operational limits |
 | `NOT_FOUND`, `CANNOT_READ` | No rule in data, or the needed file is unreadable |
 | `OUTPUT_BLOCKED` | The output scrubber or a validator blocked a draft |
-| `AUDIT_UNAVAILABLE` | The audit record could not be written, so a data-bearing answer was replaced by a safe reply |
+| `AUDIT_UNAVAILABLE` | The audit record could not be written, so a data-bearing answer was replaced by the "service temporarily unavailable" reply (normal envelope, `value` null, `sources` empty, `refused` false, no claim data) |
 | `ADMIN_DENIED` | A missing, invalid or non-administrator token on an audit route |
 | `AUTH_MISSING`, `AUTH_INVALID`, `AUTH_EXPIRED`, `AUTH_REVOKED`, `AUTH_WRONG_TYPE`, `AUTH_AUDIENCE` | Credential failures; the caller always sees the same 401 |
 | `IDENTITY_MISMATCH` | Body user or role differs from the token, or an application asserts outside its allow-list (403) |

@@ -97,6 +97,7 @@ The spend ledger (data-model 4.1) is the sum of the day's `model.call` costs. On
 - Every event carries `seq`, `prev_hash` and `event_hash = SHA-256(canonical event body + prev_hash)`. Altering, deleting or reordering any past event breaks the chain from that point.
 - Events are written append-only to a daily file and to standard output (host log service) at the same time, so two copies exist in two places.
 - At each day's close the chain head is written into a `chain.anchor` event that opens the next day's file.
+- If the daily file or the previous day's head is missing at start-up, the service never pretends the chain is whole: it recovers the last head from the host log copy when that copy can be read, and otherwise starts a new chain whose first event is a `chain.anchor` marked `chain_restarted` with the reason, writes a `security.alert`, and `GET /audit/verify` reports the gap as a break at that point.
 - `GET /audit/verify` re-computes the chain and reports the first break, if any.
 - Honest limit: someone with full control of the instance could rewrite both the file and the chain. The second copy in the host's log service and, as an optional step, a write-once store are the mitigations. Rating this as **tamper-evident only** is deliberate.
 

@@ -123,7 +123,7 @@ State holds identifiers only, never answer text or personal data.
 | `answer` | Reply text in the user's language |
 | `value` | Short answer: amount as number, count, `yes`/`no`, status, role, rate, period, time, date; `not_found`; or null when there is no short answer (for example when asking which claim) |
 | `sources` | One entry per source: file plus clause, sheet, page or time, or `database` plus tables; entries are checked against the chunks actually used |
-| `refused` | true for refusals only; "daily limit reached" is **not** a refusal (spec edge case) |
+| `refused` | true for refusals only; "daily limit reached", "could not complete in time" and "service temporarily unavailable" are **not** refusals (spec edge cases) |
 
 ## 4. Operational data
 

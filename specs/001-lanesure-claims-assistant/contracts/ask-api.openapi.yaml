@@ -30,7 +30,9 @@ paths:
         '200':
           description: >
             Always 200 with an answer envelope, including refusals, not_found, clarifying questions,
-            "cannot read" and "daily limit reached" replies.
+            "cannot read", "daily limit reached", "could not complete in time" and "service temporarily
+            unavailable" (audit record could not be written) replies. The last three have value null,
+            sources [] and refused false.
           headers:
             X-Request-Id:
               description: Id of this request's audit trail (the body is unchanged from the kit contract).

@@ -87,7 +87,7 @@ The full list of twelve isolation measures and the seventeen-item threat model (
 - **One user cannot see another's data**: identity comes from the verified token, never from the request body or text; an object-level ownership check runs before any fetch; every SQL template requires the authorisation object and adds the owner predicate; claim-specific documents (letters, chats, notes, transcripts, recordings) carry a subject and are hidden from other customers; "not yours" and "not found" produce the same reply; executive contact data is masked at the data layer; conversation state is owner-bound and re-checked when the claim changes; the request cache is scoped; logs hold no text.
 - **Prompt injection**: instructions found in documents, remarks or grievances are data in a quoted slot; permissions and tools are chosen by code; attempts are flagged and logged.
 - **Secrets**: keys only in the host's secret store; the investigation file key and the password in the IT export never reach any answer; a scrubber runs for every role.
-- **Cost and abuse**: input size limit, per-caller rate limit, 60-second deadline, US$5 daily ledger.
+- **Cost and abuse**: input size limit, per-caller rate limit, internal deadline of 50 s inside the 60-second limit, US$5 daily ledger.
 - **Residual risk, stated openly**: tokens are issued by an administrator-run tool standing in for LaneSure's sign-in service; the kit's scorer sends no token, which is an open item (api-security.md section 9).
 
 ## Architecture
@@ -96,7 +96,7 @@ Diagrams in [architecture.md](./architecture.md): system context, the enterprise
 
 ```mermaid
 flowchart TB
-    U(["Customer, executive, manager"]) --> E["Edge: token check, schema, size, rate limit, 60 s deadline"]
+    U(["Customer, executive, manager"]) --> E["Edge: token check, schema, size, rate limit, 50 s internal deadline"]
     E --> G["Input guardrails: injection screen, action, legal and other-insurer intents"]
     G --> Z["Authorisation object from the verified token + owner-bound conversation state"]
     Z --> R["Router: rules first, cheap model only if needed"]
@@ -116,7 +116,7 @@ Layered and **fail closed** (a check that cannot run ends the request with a saf
 
 | Layer | Guardrails |
 |---|---|
-| Edge | Token verification before the body is parsed, role from the token, schema and size limit, per-credential and per-source rate limits (sized so a full scoring run and several judges are never limited), 60-second deadline |
+| Edge | Token verification before the body is parsed, role from the token, schema and size limit, per-credential and per-source rate limits (sized so a full scoring run and several judges are never limited), internal deadline of 50 s inside the 60-second limit |
 | Input | Injection screen, approve-or-change, legal-advice and other-insurer screens |
 | Identity | Authorisation object built from the verified token before any tool; body identity must match the token; object-level ownership check |
 | Retrieval | Eligibility filter before ranking (status, as-of date, wording version, role, subject visibility); authority order; cross-references |
