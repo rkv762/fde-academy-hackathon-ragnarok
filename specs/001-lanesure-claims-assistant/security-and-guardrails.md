@@ -70,7 +70,7 @@ Enforced by the same chain for text, follow-ups, voice, cache and logs. Each lin
 | 9 | **Scoped cache** | The request cache key includes role, row scope, as-of date and data version, so one caller's answer is never served to another |
 | 10 | **Redacted logs** | Logs hold a hashed caller id and route metadata, never question or answer text |
 | 11 | **Voice uses the same endpoint** | Spoken questions go through `POST /ask`; nothing is stored or replayed across callers |
-| 12 | **Output scrubber** | A last check blocks unmasked phone, email, Aadhaar and secret-like strings, and any content from restricted chunks for a caller who may not see them |
+| 12 | **Output scrubber** | A last check blocks unmasked phone, email, Aadhaar and secret-like strings, and any content from restricted chunks for a caller who may not see them. LaneSure's own published contact details (a helpline number or claims-desk email printed in its documents) are on a small allow-list and are not blocked. If only the quoted excerpt trips the check, the excerpt is dropped and the cited answer stands; any other trip gives the safe reply |
 
 ## 3. Threat model
 
@@ -119,8 +119,8 @@ Every guardrail **fails closed**: if a check cannot run or errors, the request e
 | Generation | Fixed prompts; retrieved text in a quoted slot; at most two model calls; structured output | Regenerate once, then safe reply |
 | Validation | Every amount in the text equals a computed value | Regenerate or safe reply |
 | Validation | Every `sources` entry matches a chunk or table actually used | Drop the claim or answer `not_found` |
-| Validation | The quoted clause excerpt appears word for word in a used chunk the caller may see | Drop the excerpt and cite only, or safe reply |
-| Validation | Scrubber for phone, email, Aadhaar, secrets, restricted content | Safe reply |
+| Validation | The quoted clause excerpt or table row appears word for word in a used chunk or table the caller may see | Drop the excerpt and cite only |
+| Validation | Scrubber for phone, email, Aadhaar, secrets, restricted content (published LaneSure contact details allowed) | Excerpt only: drop the excerpt; anywhere else: safe reply |
 | Operations | Spend ledger US$5/day, scoped cache, model fallback | Rules-and-records answers continue; model-dependent reply "daily limit reached, try tomorrow" (not a refusal) |
 | Operations | Hash-chained audit trail; model-call and cost records; alerts | If the record cannot be written, data-bearing answers fail closed with a safe reply |
 
