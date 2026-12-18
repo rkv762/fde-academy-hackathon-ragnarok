@@ -57,7 +57,7 @@ Retrieval is built **in measured stages** (Principle VI): BM25 plus metadata fil
 | IV. Authoritative, current sources, clause-level citations | Metadata status filter, clause chunks, cross-reference following, citation check, `not_found` | **Pass** | Ingestion assigns type, version, dates, status, authority, restricted, min role; the retriever filters before ranking; the validator rejects any source not in the retrieved set. |
 | V. Retrieved text is untrusted | Instructions in data ignored; refusals as specified | **Pass** | Retrieved text is passed to the model as quoted data in a fixed slot; tools and permissions are chosen by code, never by retrieved text; injection patterns are logged. |
 | VI. Measured, not assumed | Figures only from real runs; staged retrieval changes; held-out set not used for tuning | **Pass** | Staged retrieval with per-stage recall; tuning and model selection use only the 45 kit scenarios and a separate dev split (`eval/dev.jsonl`); the held-out set is run once on a frozen configuration and replaced if it ever drives a change; all unmeasured numbers stay TBD. |
-| VII. Cheap, bounded, observable | Cheap-first chain, spend cap, cache, local OCR and speech, one log line per request | **Pass** | Budget guard, request cache, deterministic paths, local ingestion, structured redacted logs (see research R-06, R-07). |
+| VII. Cheap, bounded, observable | Cheap-first chain, spend cap, cache, local OCR and speech, a full audit trail with per-call model cost | **Pass** | Budget guard, request cache, deterministic paths, local ingestion, hash-chained redacted audit trail with model-call and cost records, ledger derived from it (see research R-06, R-07, R-14). |
 | VIII. Simplicity and scope discipline | Smallest thing that passes; no GraphRAG, fine-tuning, multi-agent | **Pass with tracked complexity** | One process, one endpoint, no vector database, no agent framework. Items that add weight are listed in Complexity Tracking and are conditional on measurement. |
 
 **Post-design re-check (after Phase 1)**: all eight still pass; the designed contracts add no write path, no new external service and no second endpoint beyond `/health`, the demo page and the admin log view.
@@ -124,6 +124,20 @@ Layered and **fail closed** (a check that cannot run ends the request with a saf
 | Validation | Amounts equal computed values; every source was used; scrubber for phone, email, Aadhaar, secrets, restricted content |
 | Operations | US$5 daily ledger with the clarified behavior at the cap, scoped cache, model fallback, redacted logs |
 
+## AI Governance and Audit
+
+Full design in [governance-and-audit.md](./governance-and-audit.md); data in data-model sections 4.4 to 4.7; routes in the OpenAPI contract. Summary:
+
+| Question | Answer |
+|---|---|
+| What is recorded? | An ordered audit trail per request under one request id: receipt, rejection, injection flags, every access decision with the claim or document touched, refusals, routing, read-only tool calls, retrievals, calculations, saved-answer lookups, every model call, spend-limit events, validation outcome, response, administrator access, configuration at start, ingestion runs and alerts |
+| Who is recorded? | Callers as an HMAC of their id plus the claimed role; administrators as a token fingerprint. No raw question or answer text, no personal data, no secrets |
+| Model calls and consumption | One record per call: model, purpose, prompt version, tokens in and out, cost (reported or estimated), latency, status, retry and fallback. A usage report by day, model, route and role, with cost per answer, rules-only and cache-hit share, fallback use and spend against the US$5 cap |
+| Can it be trusted? | Each event is hash-chained to the previous one and written to a file and to the host log stream; `/audit/verify` finds the first break. Tamper-evident, not tamper-proof (stated openly) |
+| Who may see it? | The administrator only, behind the admin token; every view is itself recorded; callers get only an `X-Request-Id` header |
+| Cost control link | The spend ledger is derived from the `model.call` events and rebuilt after a restart, so the cap is not reset |
+| Governance | AI system inventory, model and prompt register with hashes, change control, risk register (scores TBD), alert thresholds (TBD), incident steps |
+
 ## Project Structure
 
 ### Documentation (this feature)
@@ -133,6 +147,7 @@ specs/001-lanesure-claims-assistant/
 ├── spec.md
 ├── plan.md              # this file
 ├── research.md          # Phase 0: decisions, rationale, alternatives, open checks
+├── governance-and-audit.md  # AI inventory, audit events, model-call and cost records, integrity, risk register, change control
 ├── data-model.md        # Phase 1: entities, metadata schema, state, ledger, log record
 ├── architecture.md      # diagrams: context, components, sequences, access flow, ingestion, deployment
 ├── security-and-guardrails.md  # roles, isolation measures, threat model, guardrails, test map
@@ -154,7 +169,7 @@ app/
 ├── requirements.txt          # kit file, extended
 ├── .env.example              # kit file, extended (no secrets)
 ├── lanesure/
-│   ├── api.py                # POST /ask, GET /health, GET /logs (admin), serves the page
+│   ├── api.py                # POST /ask (X-Request-Id), GET /health, GET /logs and GET /audit/* (admin), serves the page
 │   ├── pipeline.py           # guard -> route -> authorise -> fetch -> write -> validate
 │   ├── guard.py              # request validation, injection and intent screens, refusal replies
 │   ├── router.py             # rules first, cheap model for the rest; Hinglish normalisation
@@ -185,13 +200,21 @@ app/
 │   │   ├── budget.py         # US$5/day ledger and cap behavior
 │   │   └── prompts.py        # fixed prompts; retrieved text only in a quoted data slot
 │   ├── validate.py           # amount, citation and leak checks
-│   └── logging.py            # one redacted JSON line per request
+│   ├── logging.py            # request summary line derived from response.sent
+│   └── audit/
+│       ├── events.py         # event types, request context, emit helper (no text, no personal data)
+│       ├── chain.py          # append-only daily file, hash chain, standard-output copy, verify
+│       ├── usage.py          # consumption summary derived from events; ledger rebuild
+│       ├── register.py       # model and prompt register, system.config fingerprint at start
+│       └── alerts.py         # thresholds -> security.alert events
 └── web/
-    └── index.html            # demo page: role and user pickers, answer, sources, voice, log view link
+    ├── index.html            # demo page: role and user pickers, answer, sources, voice, log view link
+    └── audit.html            # admin view: request trace, usage by model, route and role, register, alerts
 
 tests/
 ├── unit/                     # calculator, wording choice, masking, SQL whitelist
 ├── security/                 # three roles x leak targets; injection cases
+├── audit/                    # trail completeness, model-call records, usage vs ledger, integrity, privacy, admin access
 ├── retrieval/                # gold-set recall at 1 and 5 by source type
 └── api/                      # contract tests against the running app
 

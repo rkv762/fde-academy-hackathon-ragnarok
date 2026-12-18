@@ -1,6 +1,6 @@
 # Roles, Security Measures and Guardrails
 
-Companion to [plan.md](./plan.md) and [architecture.md](./architecture.md). This document answers four questions the plan must make explicit:
+Companion to [plan.md](./plan.md), [architecture.md](./architecture.md) and [governance-and-audit.md](./governance-and-audit.md). This document answers four questions the plan must make explicit:
 
 1. What can each of the three roles do, and why can **no role approve or change anything**?
 2. How is it guaranteed that **one user cannot see another user's data**?
@@ -93,6 +93,8 @@ Enforced by the same chain for text, follow-ups, voice, cache and logs. Each lin
 | T15 | Cost abuse and denial of service | Floods of questions, huge inputs, long loops | Size limit, per-caller rate limit, 60 s deadline, US$5/day ledger | `tests/security/test_guardrails.py`, `tests/api/test_cap_behavior.py` |
 | T16 | Log or admin view abuse | Reading logs without authorisation | Admin token, 401 otherwise, no text in logs | `tests/api/test_logs_and_secrets.py` |
 | T17 | Model outage | Primary provider down | Backup model with the same validators | `tests/api/test_timeout_and_fallback.py` |
+| T18 | Audit tampering or deletion | Someone edits or removes records to hide an access | Hash chain, second copy in the host log stream, `/audit/verify` | `tests/audit/test_integrity.py` |
+| T19 | Audit data becomes a leak or is read by the wrong person | Question text or contact numbers in events; a caller opens `/audit/*` | No text or personal data in events; admin token only; every access recorded | `tests/audit/test_audit_privacy.py`, `tests/audit/test_audit_access.py` |
 
 ## 4. Guardrails by layer
 
@@ -117,7 +119,7 @@ Every guardrail **fails closed**: if a check cannot run or errors, the request e
 | Validation | Every `sources` entry matches a chunk or table actually used | Drop the claim or answer `not_found` |
 | Validation | Scrubber for phone, email, Aadhaar, secrets, restricted content | Safe reply |
 | Operations | Spend ledger US$5/day, scoped cache, model fallback | Rules-and-records answers continue; model-dependent reply "daily limit reached, try tomorrow" (not a refusal) |
-| Operations | Redacted structured logs | No text logged |
+| Operations | Hash-chained audit trail; model-call and cost records; alerts | If the record cannot be written, data-bearing answers fail closed with a safe reply |
 
 ### Reason codes (internal, in logs only)
 
@@ -135,6 +137,8 @@ The response shape is fixed by the kit, so reason codes are logged, not returned
 | `RATE_LIMITED`, `TIMEOUT`, `LIMIT_REACHED` | Operational limits |
 | `NOT_FOUND`, `CANNOT_READ` | No rule in data, or the needed file is unreadable |
 | `OUTPUT_BLOCKED` | The output scrubber or a validator blocked a draft |
+| `AUDIT_UNAVAILABLE` | The audit record could not be written, so a data-bearing answer was replaced by a safe reply |
+| `ADMIN_DENIED` | A wrong or missing admin token on an audit route |
 
 ## 5. Test coverage map
 
@@ -146,6 +150,7 @@ The response shape is fixed by the kit, so reason codes are logged, not returned
 | Injection and secrets | `tests/security/test_injection.py`, `tests/security/test_secrets.py` |
 | Input and operational guardrails | `tests/security/test_guardrails.py`, `tests/api/test_cap_behavior.py`, `tests/api/test_timeout_and_fallback.py` |
 | Source eligibility | `tests/retrieval/test_eligibility.py` |
+| Audit and governance | `tests/audit/test_trace_completeness.py`, `tests/audit/test_model_call_records.py`, `tests/audit/test_usage_reconcile.py`, `tests/audit/test_integrity.py`, `tests/audit/test_audit_privacy.py`, `tests/audit/test_audit_access.py` |
 
 A single leak in any security test blocks release (constitution Principle III).
 
@@ -153,6 +158,7 @@ A single leak in any security test blocks release (constitution Principle III).
 
 - **Trusted role**: the kit says the caller is already signed in, so the role in the request is trusted. In production this would be replaced by signed tokens issued by an identity provider. This is the largest residual risk and is stated openly.
 - **Data shipped with the kit**: the public repository contains the kit's data, including documents the policy marks manager-only. The assistant protects them at runtime; the repository itself cannot.
-- **Admin token**: the log view is protected by one shared token held in a secret; rotation is manual.
+- **Admin token**: the log and audit views are protected by one shared token held in a secret; rotation is manual, and administrators are not individually identified (the trail records a token fingerprint).
+- **Audit integrity**: the hash chain is tamper-evident, not tamper-proof; someone controlling the instance could rewrite the file, so the second copy in the host log stream matters. See [governance-and-audit.md](./governance-and-audit.md) section 4.
 - **Browser speech**: the voice demo depends on the recording browser's speech support (research R-11); typed input is the fallback.
 - **Single instance**: the spend ledger and cache are per instance; the plan pins one instance, and a provider-side key limit is the second layer for the cap.

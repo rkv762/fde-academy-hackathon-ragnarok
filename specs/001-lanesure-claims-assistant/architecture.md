@@ -1,6 +1,6 @@
 # Architecture: LaneSure Enterprise Claims Intelligence Assistant
 
-Companion to [plan.md](./plan.md). Diagrams are Mermaid (GitHub renders them). Security rules and guardrail detail are in [security-and-guardrails.md](./security-and-guardrails.md); data shapes are in [data-model.md](./data-model.md); module seams are in [contracts/internal-interfaces.md](./contracts/internal-interfaces.md).
+Companion to [plan.md](./plan.md). Diagrams are Mermaid (GitHub renders them). Security rules and guardrail detail are in [security-and-guardrails.md](./security-and-guardrails.md); governance, audit events, model-call and cost records are in [governance-and-audit.md](./governance-and-audit.md); data shapes are in [data-model.md](./data-model.md); module seams are in [contracts/internal-interfaces.md](./contracts/internal-interfaces.md).
 
 The framing (nine traps, "what belongs in code versus the model", the engineering formula) comes from the kickoff deck and the team's reference notes; the mapping to LaneSure's real data and to this design is ours. Nothing here is a measured result.
 
@@ -68,7 +68,7 @@ flowchart TB
         VAMT["Amount check:<br/>text equals computed value"]
         SCRUB["Scrubber:<br/>masking, secrets, restricted text"]
     end
-    OBS["Observability<br/>one redacted JSON line per request"]
+    OBS["Audit and governance<br/>hash-chained events, model-call and cost records, usage, register, alerts"]
     UI --> API
     API --> VAL --> RATE --> DEAD --> INJ --> INTENT --> AUTHZ
     AUTHZ --> STATE --> ROUTE
@@ -229,6 +229,28 @@ flowchart LR
     REG["Private image registry"] --> CT
 ```
 
+## 9a. Audit and governance flow
+
+Every stage emits an event into one tamper-evident trail; usage, the spend ledger and alerts are derived from it; administrators read it through guarded routes that are themselves recorded.
+
+```mermaid
+flowchart LR
+    subgraph REQ["One request"]
+        E1["request.received"] --> E2["auth.decision"] --> E3["route.chosen"] --> E4["tool.call / retrieval.run / calc.run"] --> E5["cache.lookup"] --> E6["model.call (tokens, cost, latency)"] --> E7["validation.result"] --> E8["response.sent"]
+    end
+    REQ --> CH["Hash chain<br/>seq, prev_hash, event_hash"]
+    CH --> F[("Daily append-only file")]
+    CH --> S["Standard output to host log service"]
+    F --> U["Usage summary<br/>by day, model, route, role"]
+    F --> L["Spend ledger<br/>rebuilt at start"]
+    F --> A["Alerts<br/>denial burst, injection spike,<br/>fallback use, cap approaching"]
+    ADM(["Administrator<br/>admin token"]) --> R["/audit/events, /audit/requests/id,<br/>/audit/usage, /audit/verify, /audit/register"]
+    R --> F
+    R --> ACC["admin.access event<br/>(also on failed attempts)"]
+    ACC --> CH
+    REG["Model and prompt register<br/>system.config at start"] --> CH
+```
+
 ## 10. What belongs in code versus the model
 
 | Responsibility | Code | Model |
@@ -273,4 +295,4 @@ The model is never the security boundary, the calculator, or the source of truth
 | Retriever and ingestion | FR-003 to FR-010, FR-029 | IV |
 | Model gateway | FR-026, FR-028 | VII |
 | Output guardrails | FR-003, FR-013, FR-015, FR-016 | II, III, IV |
-| Observability | FR-027 | VII |
+| Audit trail, usage and register | FR-027, FR-032 to FR-041 | VII |

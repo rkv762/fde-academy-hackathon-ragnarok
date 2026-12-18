@@ -122,6 +122,8 @@ State holds identifiers only, never answer text or personal data.
 
 Rule: before a model call, if `spend_usd + estimated cost > cap_usd`, the model is not called and the "limit reached" path runs.
 
+The ledger is **derived**: `spend_usd` and `calls` equal the sum of the day's `model.call` audit events (4.4 and 4.5). On start-up the ledger is rebuilt from the day's events (file, or the host log stream if the file is lost), so a restart does not reset the cap.
+
 ### 4.2 Request cache
 
 | Field | Meaning | Rule |
@@ -131,11 +133,58 @@ Rule: before a model call, if `spend_usd + estimated cost > cap_usd`, the model 
 
 ### 4.3 Log record (one per request, no personal data)
 
-`Log record.caller_hash` is a one-way salted hash of `user.id`, never the id itself. Fields: `ts`, `caller_hash`, `role`, `route`, `source_ids`, `refused`, `refusal_reason_code`, `injection_flags`, `limit_reached`, `cache_hit`, `models_used`, `tokens_in`, `tokens_out`, `cost_usd`, `latency_ms`. Question and answer text are not logged in the deployed service.
+The request summary line, written from the `response.sent` audit event (4.4). `Log record.caller_hash` is `HMAC-SHA256(LOG_SALT, user.id)`, stable per user and not reversible from the log, never the id itself. Fields: `ts`, `caller_hash`, `role`, `route`, `source_ids`, `refused`, `refusal_reason_code`, `injection_flags`, `limit_reached`, `cache_hit`, `models_used`, `tokens_in`, `tokens_out`, `cost_usd`, `latency_ms`. Question and answer text are not logged in the deployed service.
+
+### 4.4 Audit event (append-only, hash-chained)
+
+One per recorded step. The event types and what each records are listed in [governance-and-audit.md](./governance-and-audit.md) section 2.
+
+| Field | Meaning | Rule |
+|---|---|---|
+| `Audit event.seq` | Position in the daily chain | strictly increasing, no gaps |
+| `Audit event.event_id`, `Audit event.request_id` | Identity and the request it belongs to | `request_id` also returned in the `X-Request-Id` response header; empty only for system events |
+| `Audit event.ts` | Time of the event | timezone-aware, Asia/Kolkata offset recorded |
+| `Audit event.type` | One of the types in governance-and-audit.md section 2 | closed list |
+| `Audit event.caller_hash`, `Audit event.role` | Pseudonymous caller and the role as claimed | `caller_hash` as in `Log record.caller_hash`; empty for system events |
+| `Audit event.resource_type`, `Audit event.resource_ref` | What was touched (claim, policy, garage, document) and its internal id | internal id only, no customer name; may be hashed by setting |
+| `Audit event.outcome`, `Audit event.reason_code` | allowed, denied, refused, ok, error and the fixed reason code | reason codes from security-and-guardrails.md section 4 |
+| `Audit event.detail` | Small structured values specific to the type (counts, template id, source ids, latency) | never question or answer text, never retrieved passages, never contact numbers, Aadhaar, fraud or investigation content, never secrets |
+| `Audit event.prev_hash`, `Audit event.event_hash` | Chain links | `event_hash = SHA-256(canonical body + prev_hash)`; the first event of a day carries the previous day's head in a `chain.anchor` event |
+
+### 4.5 Model call record (the `detail` of a `model.call` event)
+
+| Field | Meaning | Rule |
+|---|---|---|
+| `Model call record.call_id` | Identity of the call | unique |
+| `Model call record.purpose` | `route`, `phrase`, `regenerate`, `normalise` | closed list |
+| `Model call record.model_id`, `Model call record.provider` | As returned by the provider | |
+| `Model call record.prompt_id`, `Model call record.prompt_version`, `Model call record.prompt_hash` | The versioned prompt template used | all required |
+| `Model call record.tokens_in`, `Model call record.tokens_out` | As reported by the provider | non-negative integers |
+| `Model call record.cost_usd`, `Model call record.cost_basis` | Cost, and whether `reported` by the provider or `estimated` from the recorded price | `estimated` is flagged in the usage report |
+| `Model call record.latency_ms` | Wall time | |
+| `Model call record.status` | `ok`, `timeout`, `error`, `fallback_used`, `blocked_by_budget` | closed list |
+| `Model call record.attempt`, `Model call record.fallback_from` | Retry number; the model that failed, if any | |
+
+### 4.6 Usage summary (derived, not stored separately)
+
+Computed from audit events for a day (Asia/Kolkata). Cuts: by day, `Usage summary.by_model`, `Usage summary.by_route`, `Usage summary.by_role`, and the cap view. Figures per cut: requests, answered, refused, rules-only share, cache-hit share, model calls, tokens in and out, cost split by `reported` and `estimated`, cost per answer, fallback count, limit-reached count, alerts. Rule: the day's total cost equals the ledger's `spend_usd` (4.1).
+
+### 4.7 Register entry (models and prompts)
+
+| Field | Meaning |
+|---|---|
+| `Register entry.kind` | `model` or `prompt` |
+| `Register entry.id`, `Register entry.version_or_hash` | Model id, or prompt id with its version and content hash |
+| `Register entry.role_in_chain` | cheap, strong, backup, route, phrase, normalise |
+| `Register entry.selected_on`, `Register entry.reason` | When and why (recorded in DECISIONS.md) |
+| `Register entry.evidence` | Dev-split result and cost; the held-out set is not used for selection |
+
+A `system.config` event records the active entries and a configuration fingerprint (no secrets) at every start and configuration change.
 
 ## 5. Relationships (summary)
 
 - A caller (`Authorisation`) restricts which claims and chunks are reachable.
+- Every request produces an ordered set of `Audit event` records under one `request_id`; each model call is a `Model call record`; the `Usage summary` and the spend ledger are derived from the same events.
 - A claim belongs to one policy; the policy's start date selects one wording version; that version scopes the clauses the calculator and the retriever may use.
 - A garage has dated status events; a claim names one garage; a question about a date reads the event valid on that date.
 - A chunk belongs to one document and may point to others through `refs`; expansion adds those targets before the answer is written.

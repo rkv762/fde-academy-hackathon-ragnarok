@@ -126,8 +126,35 @@ A user speaks a question and hears the answer, with the sources shown on screen.
 
 ---
 
+### User Story 6 - Account for every action, model call and its cost (Priority: P3)
+
+An administrator or auditor can see, for any request, who asked (as a pseudonymous caller), what access decisions were made, which sources and calculations were used, which language models were called, how many tokens and how much money each call used, and whether the answer was given or refused. They can see daily consumption by model, route and role, and can prove the record has not been altered.
+
+**Why this priority**: Customers' data and money are involved, and the daily spending limit is a hard requirement. Without an account of every action and every model call, neither privacy nor cost can be shown, only claimed. It sits after the answer and safety stories because it records them, but the recording itself is built in from the start.
+
+**Independent Test**: Run a mix of requests (answered from rules, answered with a model, refused, denied, from the saved-answer store, at the limit, timed out), then fetch the trail for each request and the usage report, and confirm they are complete, consistent with each other and free of personal data and secrets.
+
+**Acceptance Scenarios**:
+
+1. **Given** any request, **When** it finishes, **Then** an ordered trail exists from receipt to response under one request id, showing role, pseudonymous caller, the access decisions with their outcome, the route, sources, calculations, model calls, validation result and the outcome.
+2. **Given** a request that called a language model, **When** its trail is read, **Then** each call shows the model, purpose, prompt version, tokens in and out, cost, time taken and outcome (including retries and fallback); and **Given** a request answered from rules or the saved-answer store, **Then** the trail shows no model call and no cost.
+3. **Given** a day of use, **When** the usage report is opened, **Then** it shows requests, answered and refused counts, model calls, tokens and cost by model, route and role, the share answered without a model, and spend against the daily limit, and the cost total equals the spending limit's own counter.
+4. **Given** a refusal or denied access, **When** its trail is read, **Then** it shows the reason code and the resource asked for, and no protected content.
+5. **Given** a past record that is altered, removed or reordered, **When** integrity is verified, **Then** the first broken point is reported.
+6. **Given** anyone other than the administrator, **When** they ask for audit, log, usage or register data, **Then** access is refused; and **Given** the administrator opens any of them, **Then** that access is itself recorded, including failed attempts.
+7. **Given** the service restarts mid-day, **When** the next question arrives, **Then** the day's spend is recovered from the record and the spending limit is not reset.
+8. **Given** any audit record after a full run including the privacy tests, **When** it is searched, **Then** it contains no question text, answer text, full phone, email or Aadhaar number, fraud flag, investigation content or secret.
+9. **Given** unusual behavior (a caller repeatedly denied, many injection attempts, repeated validation failures, heavy use of the backup model, spend nearing the limit), **When** a threshold is crossed, **Then** an alert is recorded and shown in the usage view.
+10. **Given** a model or prompt change, **When** the service starts, **Then** the record shows which models, prompt versions and configuration were in force from then on.
+
+---
+
 ### Edge Cases
 
+- The audit record cannot be written (disk full, permission error): the record is still sent to the host log stream; if neither can be written, answers that read claim data are replaced by a safe "service temporarily unavailable" reply rather than given without a record.
+- A model provider omits token or cost figures for a call: the call is recorded as estimated from the recorded price, and flagged so the usage report separates measured from estimated cost.
+- A caller's identifier is unknown to the administrator: the administrator can compute the pseudonymous caller value from a known identifier to find that person's trail, but cannot recover an identifier from the trail.
+- Two requests arrive at the same moment: each keeps its own request id and its own ordered trail; the whole record stays in one verifiable sequence.
 - A policy whose start date falls exactly on 1 October 2026 or 15 December 2026 (the wording-version boundaries): the version in force on the start date applies, and the answer says so.
 - A claim exactly at 75% of the insured value, a vehicle exactly 6, 12, 24, 36, 48, 60 or 120 completed months old, and a third Zero Depreciation claim: boundary behavior is defined and tested.
 - A rejected claim does not count toward the Zero Depreciation allowance.
@@ -189,11 +216,21 @@ A user speaks a question and hears the answer, with the sources shown on screen.
 
 - **FR-025**: The system MUST respond within 60 seconds for every question, replying with a safe "could not complete in time" message rather than a wrong or empty answer when it cannot.
 - **FR-026**: The system MUST keep working when its primary language model is unavailable, using a backup, with the same access checks and source validation.
-- **FR-027**: The system MUST keep a record of each request showing the route taken, the sources used, the time taken and the model cost, without storing raw personal data.
+- **FR-027**: The system MUST keep a record of each request showing the route taken, the sources used, the time taken and the model cost, without storing raw personal data. The full audit and governance requirements are FR-032 to FR-041.
 - **FR-028**: The system MUST keep spending bounded: language-model spend MUST NOT exceed US$5 in one day, with reuse of earlier answers where safe and use of rules and records instead of the language model wherever the answer does not need it. Once the limit is reached, the system MUST keep answering every question that rules and records can answer without a model call, and for questions that need the model MUST reply that the daily limit is reached and to try tomorrow, marked as not answered.
 - **FR-029**: The system MUST pick up new or changed documents by re-reading the document set, without changes to how questions are answered, and MUST avoid re-reading unchanged scans and recordings.
 - **FR-030**: Credentials MUST NOT be stored in the repository.
 - **FR-031**: The system MUST reject malformed requests, requests from an unrecognised role or with a missing user (as a refusal), and oversized questions, and MUST limit how many requests one caller can send in a short period, replying safely rather than failing; the limits are set in the plan and are configurable.
+- **FR-032**: The system MUST keep an ordered audit trail for every request, under one request id, covering receipt, rejection if any, access decisions, refusals, routing, data reads, document retrievals, calculations, saved-answer lookups, language-model calls, spending-limit events, validation outcome and the response sent.
+- **FR-033**: Each audit record MUST identify the caller only as a stable pseudonymous value (not reversible from the record), plus the claimed role and, for access decisions, the internal reference of the claim, policy, garage or document touched and whether access was allowed, with a reason code.
+- **FR-034**: The system MUST record every language-model call with the model used, its purpose, the prompt version, tokens in and out, cost, time taken, outcome, retry and fallback, and MUST show requests answered without a model as having none.
+- **FR-035**: The system MUST report consumption by day, by model, by route and by role, including counts of answered and refused requests, the share answered without a model or from saved answers, tokens, cost, cost per answer, fallback use, and spend against the daily limit, derived from the recorded events so the figures agree with each other.
+- **FR-036**: The audit record MUST be tamper-evident: altering, removing or reordering a past record MUST be detectable, and the system MUST provide a way to verify the whole record and report the first break.
+- **FR-037**: Access to audit, log, usage and register data MUST be restricted to the administrator, MUST be refused to every caller role, and every access attempt, successful or not, MUST itself be recorded.
+- **FR-038**: Audit records MUST NOT contain raw question or answer text, retrieved passages, full phone numbers, emails or Aadhaar numbers, fraud flags or investigation content, or secrets, for any role.
+- **FR-039**: The system MUST keep a register of the language models and prompt versions in use, and MUST record the models, prompt versions and configuration in force each time the service starts or is reconfigured.
+- **FR-040**: The system MUST record an alert when configurable thresholds are crossed for repeated denied access, injection attempts, validation failures, backup-model use, spend nearing the daily limit, and audit integrity failure.
+- **FR-041**: The system MUST recover the day's spend from the audit record after a restart so the daily spending limit is not reset, and MUST make each response traceable by a request id returned in a response header, without changing the response body defined by the kit.
 
 ### Key Entities
 
@@ -207,6 +244,10 @@ A user speaks a question and hears the answer, with the sources shown on screen.
 - **Garage event**: a dated change to a garage's cashless status from the register and bulletins.
 - **Grievance**: a customer complaint record, free text, treated as data.
 - **Conversation state**: the claim, policy, garage and language currently being discussed for one caller.
+- **Audit event**: one recorded step of a request (for example an access decision, a data read or a model call), with a time, a request id, a pseudonymous caller, a role and a link to the previous event.
+- **Model call record**: the model, purpose, prompt version, tokens, cost, time and outcome of one language-model call.
+- **Usage summary**: consumption figures derived from audit events, by day, model, route and role.
+- **Register entry**: a language model or prompt version in use, with when and why it was chosen.
 - **Answer**: the reply text, the amount where applicable, the sources used, and whether it was a refusal.
 
 ## Success Criteria *(mandatory)*
@@ -224,6 +265,9 @@ These targets come from the constitution and PRD. Each is a goal until measured;
 - **SC-007**: Total language-model spend across a full day of use, including a full run of the kit scenarios and the held-out set, never exceeds US$5; the actual daily and per-answer cost is measured and recorded in EVALUATION.md.
 - **SC-008**: A claims executive can obtain, in one question, the amount a customer will be paid and the reason it is lower than the garage bill, which addresses the 76 of 90 grievances (84%) that ask exactly that.
 - **SC-009**: A reviewer can trace any answer to the exact clause that decides it in under one minute using the cited source.
+- **SC-010**: 100% of requests in a full run of the kit scenarios and the held-out set have a complete trail, from receipt to response, retrievable by request id.
+- **SC-011**: The cost, token and call totals in the usage report equal the totals recorded for the spending limit for the same day, and the record passes integrity verification after the full run.
+- **SC-012**: A search of all audit records after a full run, including the privacy tests, finds zero question text, answer text, full contact numbers, emails, Aadhaar numbers, fraud or investigation content, and secrets.
 
 ## Assumptions
 
@@ -235,5 +279,6 @@ These targets come from the constitution and PRD. Each is a goal until measured;
 - **Unreadable files**: The damaged audit file and the illegible fax are reported as unreadable, not recovered.
 - **Time and cost**: The 60-second limit comes from the kit; the daily language-model spending limit is US$5, set by the owner on 2026-12-18; actual spend is unmeasured until the first runs.
 - **Team and process**: A team of four, agreed with the organisers, uses a paid language-model key with low token spend; the constitution's approval gate applies, so no implementation starts before the owner approves the spec, plan and tasks.
+- **Audit and governance**: Audit data is seen only by an administrator through a shared admin token (no per-person admin identity); callers are recorded by a pseudonymous value, claim and policy references are kept so access can be reviewed, and no raw question or answer text is kept. The audit retention period is a team decision and is TBD. No regulatory compliance is claimed; see [governance-and-audit.md](./governance-and-audit.md).
 - **Out of scope**: writes or approvals in the claims system; notifications; third-party liability claims; fine-tuning, GraphRAG and multi-agent designs; a polished mobile app.
 - **Confidential material**: Contents of the investigation file and its password are not reproduced in this repository; they exist only as manager-level data inside the assistant's restricted index.

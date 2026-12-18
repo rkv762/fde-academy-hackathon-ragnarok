@@ -49,6 +49,16 @@ python tools/score.py --scorecard SCORECARD.md
 
 Expected: `SCORECARD.md` written with points per level; target at least 90% of the automatically checked points (spec SC-001). Record the real result in [EVALUATION.md](../../EVALUATION.md); until then it stays TBD.
 
+## 4a. Check the audit trail and usage
+
+With the admin token from your environment (never printed or committed):
+
+1. Ask any question and note the `X-Request-Id` response header.
+2. Open `/audit/requests/<id>`: expect an ordered trail from receipt to response with the access decisions, route, sources, any model call (model, tokens, cost) and the validation result, and no question or answer text.
+3. Open `/audit/usage`: expect counts by model, route and role, cost per answer and spend against the US$5 cap, and a total that equals the ledger.
+4. Open `/audit/verify`: expect `ok: true`. Edit one line of the day's audit file in a scratch copy and verify again: expect the first break reported.
+5. Call any `/audit/*` route without the token: expect 401, and see the failed attempt in the trail.
+
 ## 5. Run the dev split, the held-out set and the automated tests
 
 Use the dev split while tuning. Run the held-out set only on a frozen configuration (tasks T102 and T103).

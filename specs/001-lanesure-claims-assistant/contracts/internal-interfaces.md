@@ -61,9 +61,10 @@ Owner suggestions follow [TEAM.md](../../../TEAM.md) (provisional).
 
 ## 9. Logging (API, safety and deploy)
 
-- **In**: the request outcome.
-- **Out**: one redacted JSON line (data-model 4.3) to standard output and to the admin log view.
-- **Rule**: never the question or answer text in the deployed service.
+- **In**: every stage of the pipeline calls `audit.emit(event_type, outcome, reason_code, resource, detail)` through a request context that carries the `request_id`, `caller_hash` and role; the model client calls it for every `model.call` and `budget.event`.
+- **Out**: hash-chained audit events (data-model 4.4) to a daily append-only file and to standard output; the request summary line (data-model 4.3) from `response.sent`; `X-Request-Id` on every `/ask` response.
+- **Admin reads**: `/logs`, `/audit/events`, `/audit/requests/{id}`, `/audit/usage`, `/audit/verify`, `/audit/register`, all behind the admin token and each recorded as `admin.access`.
+- **Rules**: never the question or answer text in the deployed service; if neither the file nor the standard-output write succeeds, data-bearing answers fail closed with a safe reply; the spend ledger is rebuilt from `model.call` events at start-up; audit emit calls must not change any answer.
 
 ## 10. Evaluation harness (shared)
 

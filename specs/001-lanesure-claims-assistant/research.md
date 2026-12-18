@@ -87,6 +87,13 @@ Each entry: **Decision**, **Rationale**, **Alternatives considered**, and, where
 - **Decision**: four layers: (1) the kit scorer on the 45 scenarios; (2) a dev split in `eval/` for tuning and model choice, and a separate held-out set, both in the kit's format, the held-out set run once on a frozen configuration and replaced if it ever drives a change; (3) retrieval gold set with recall at 1 and 5 by source type, run per retrieval stage; (4) unit tests for the calculator and security tests under three roles with leak targets. Measured numbers go into EVALUATION.md and nowhere else first.
 - **Rationale**: Principle VI; matches EVALUATION.md.
 
+## R-14. AI governance and audit trail
+
+- **Decision**: one hash-chained, append-only audit trail of typed events per request (receipt, access decisions, refusals, routing, tool calls, retrievals, calculations, cache lookups, model calls, budget events, validation, response, admin access, configuration, ingestion, alerts), written to a daily file and to standard output (host log service). Usage and the spend ledger are derived from the events. Callers are recorded as an HMAC of their id; claim and policy references are kept; no question or answer text is stored. Full design in [governance-and-audit.md](./governance-and-audit.md).
+- **Rationale**: the spec requires proof of who accessed what, which models were called and what they cost (FR-032 to FR-041, SC-010 to SC-012) without storing personal data; deriving the ledger from the events removes drift and fixes the restart problem that a separate in-memory ledger has; a hash chain gives tamper evidence without a database.
+- **Alternatives**: a database table for events (rejected: a second store and a writable path for no gain at this scale); logging question and answer text (rejected: Principle III and the privacy tests); a separate cost ledger only (rejected: cannot be reconciled with the trail); an external observability product (deferred: not needed for the entry).
+- **Check before building**: (a) the OpenRouter response fields for tokens and cost, and whether a per-call cost is returned, so the `reported` versus `estimated` split is real; (b) whether the chosen AWS service keeps a persistent volume, or the host log stream must be used to rebuild the day's spend after a redeploy; (c) the audit retention period (team decision, TBD); (d) alert thresholds from observed behavior (TBD).
+
 ## Summary of open checks (all must be closed during the build, none can be decided here)
 
 | # | Item | Owner suggestion | Where recorded |
@@ -97,3 +104,4 @@ Each entry: **Decision**, **Rationale**, **Alternatives considered**, and, where
 | 4 | Which AWS service and region; time to first deploy | API, safety and deploy | DECISIONS.md |
 | 5 | Browser support for speech on the recording machine | API, safety and deploy | README |
 | 6 | Dedicated OpenRouter key with a credit limit, if offered | API, safety and deploy | README |
+| 7 | OpenRouter per-call token and cost fields; audit rebuild source after a redeploy; retention period; alert thresholds | API, safety and deploy | governance-and-audit.md, DECISIONS.md |

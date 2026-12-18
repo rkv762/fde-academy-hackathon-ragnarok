@@ -24,6 +24,10 @@ paths:
           description: >
             Always 200 with an answer envelope, including refusals, not_found, clarifying questions,
             "cannot read" and "daily limit reached" replies.
+          headers:
+            X-Request-Id:
+              description: Id of this request's audit trail (the body is unchanged from the kit contract).
+              schema: {type: string}
           content:
             application/json:
               schema:
@@ -66,6 +70,103 @@ paths:
                 type: array
                 items:
                   $ref: '#/components/schemas/LogRecord'
+        '401':
+          description: Missing or wrong admin token.
+  /audit/events:
+    get:
+      summary: Audit events, filtered (admin only)
+      description: >
+        Append-only audit events (data-model 4.4). Redacted: never question or answer text. Each call is
+        itself recorded as an admin.access event.
+      security:
+        - adminToken: []
+      parameters:
+        - {name: request_id, in: query, schema: {type: string}}
+        - {name: caller_hash, in: query, schema: {type: string}}
+        - {name: type, in: query, schema: {type: string}}
+        - {name: role, in: query, schema: {type: string}}
+        - {name: since, in: query, schema: {type: string, format: date-time}}
+        - {name: until, in: query, schema: {type: string, format: date-time}}
+        - {name: limit, in: query, schema: {type: integer, minimum: 1, maximum: 1000, default: 200}}
+      responses:
+        '200':
+          description: Oldest first within the filter.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/AuditEvent'
+        '401':
+          description: Missing or wrong admin token (recorded).
+  /audit/requests/{request_id}:
+    get:
+      summary: Full ordered trail of one request (admin only)
+      security:
+        - adminToken: []
+      parameters:
+        - {name: request_id, in: path, required: true, schema: {type: string}}
+      responses:
+        '200':
+          description: Events in sequence, receipt to response.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/AuditEvent'
+        '401':
+          description: Missing or wrong admin token.
+        '404':
+          description: No such request id.
+  /audit/usage:
+    get:
+      summary: Consumption and cost by day, model, route and role (admin only)
+      security:
+        - adminToken: []
+      parameters:
+        - {name: day, in: query, description: "Asia/Kolkata date, default today", schema: {type: string, format: date}}
+      responses:
+        '200':
+          description: Derived from audit events; total cost equals the spend ledger.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/UsageSummary'
+        '401':
+          description: Missing or wrong admin token.
+  /audit/verify:
+    get:
+      summary: Verify the hash chain (admin only)
+      security:
+        - adminToken: []
+      responses:
+        '200':
+          description: Chain status for the stored days.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  ok: {type: boolean}
+                  events_checked: {type: integer}
+                  first_break: {type: object, nullable: true, properties: {day: {type: string}, seq: {type: integer}}}
+        '401':
+          description: Missing or wrong admin token.
+  /audit/register:
+    get:
+      summary: Models and prompt versions in force, with configuration fingerprint (admin only)
+      security:
+        - adminToken: []
+      responses:
+        '200':
+          description: Register entries (data-model 4.7) and the latest system.config fingerprint. No secrets.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/RegisterEntry'
         '401':
           description: Missing or wrong admin token.
   /:
@@ -147,3 +248,53 @@ components:
         tokens_out: {type: integer}
         cost_usd: {type: number}
         latency_ms: {type: integer}
+    AuditEvent:
+      type: object
+      properties:
+        seq: {type: integer}
+        event_id: {type: string}
+        request_id: {type: string, nullable: true}
+        ts: {type: string, format: date-time}
+        type: {type: string}
+        caller_hash: {type: string, nullable: true}
+        role: {type: string, nullable: true}
+        resource_type: {type: string, nullable: true}
+        resource_ref: {type: string, nullable: true}
+        outcome: {type: string}
+        reason_code: {type: string, nullable: true}
+        detail: {type: object, description: No question or answer text, no personal data, no secrets.}
+        prev_hash: {type: string}
+        event_hash: {type: string}
+    UsageSummary:
+      type: object
+      properties:
+        day: {type: string, format: date}
+        requests: {type: integer}
+        answered: {type: integer}
+        refused: {type: integer}
+        rules_only_share: {type: number}
+        cache_hit_share: {type: number}
+        model_calls: {type: integer}
+        tokens_in: {type: integer}
+        tokens_out: {type: integer}
+        cost_usd_reported: {type: number}
+        cost_usd_estimated: {type: number}
+        cost_per_answer_usd: {type: number}
+        fallback_count: {type: integer}
+        limit_reached_count: {type: integer}
+        cap_usd: {type: number}
+        remaining_usd: {type: number}
+        by_model: {type: array, items: {type: object}}
+        by_route: {type: array, items: {type: object}}
+        by_role: {type: array, items: {type: object}}
+        alerts: {type: array, items: {type: object}}
+    RegisterEntry:
+      type: object
+      properties:
+        kind: {type: string, enum: [model, prompt]}
+        id: {type: string}
+        version_or_hash: {type: string}
+        role_in_chain: {type: string}
+        selected_on: {type: string, nullable: true}
+        reason: {type: string, nullable: true}
+        evidence: {type: string, nullable: true}
