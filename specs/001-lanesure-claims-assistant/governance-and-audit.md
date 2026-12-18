@@ -182,6 +182,6 @@ Alerts are `security.alert` events, shown at the top of the usage view. All thre
 ## 10. What this design does not claim
 
 - It does not claim regulatory compliance of any kind.
-- It does not identify individuals beyond the pseudonymous caller hash; real authentication is out of scope (kit rule).
+- It does not identify individuals beyond the pseudonymous caller hash; callers are identified only by signed tokens issued by the administrator tool (api-security.md), and password sign-in, single sign-on and multi-factor authentication are out of scope.
 - Retention period for the audit files is a team decision: **TBD**. The deployed hackathon system keeps them at least for the evaluation period.
 - Cost figures are measured from provider-reported usage; if a provider omits cost for a call, the record is marked `estimated`.
