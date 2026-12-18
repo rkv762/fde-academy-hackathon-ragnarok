@@ -105,8 +105,12 @@ def route(question: str, today: date = date(2026, 12, 18)) -> Routed:
         r.intent = "refuse_action"
     elif re.search(r"\b(consumer court|file a case|sue|lawyer|legal action|legal advice|ombudsman)\b", low):
         r.intent = "refuse_legal"
-    elif re.search(r"\bhow many (\w+ )?claims\b", low) and not r.claim_nos:
+    elif re.search(r"\b(how many|number of|count of|total (number of )?)\s*(\w+ )?claims\b", low) and not r.claim_nos \
+            and (r.status or r.cities) and not re.search(r"add-?on|depreciation|policy year|nil dep|zero dep|cover", low):
         r.intent = "count"
+    elif re.search(r"\b(executive|manager|head of claims)\b.*\b(approve|approval|authori[sz]\w*|limit|sanction)\b", low) and not r.claim_nos \
+            and not re.search(r"\bwho\b", low):
+        r.intent = "approval_limit"
     elif r.garage_ids and re.search(r"\b(cashless|network|suspended|garage)\b", low) and not re.search(r"labour|rate", low):
         r.intent = "garage_status"
     elif not r.garage_ids and re.search(r"\b(that|the|this|same) garage\b", low) and re.search(r"\b(cashless|network|suspended)\b", low):
@@ -144,9 +148,14 @@ def route(question: str, today: date = date(2026, 12, 18)) -> Routed:
     elif re.search(r"\b(why|how come|reason)\b.*\b(lower|less|smaller|short|reduced|below|differ\w*|not (the )?full)\b.*\b(bill|estimate|invoice|garage|claimed|payout|pay out|payable|settlement)\b|"
                    r"\b(payout|pay out|payable|settlement)\b.*\b(lower|less|smaller|short|reduced|below)\b.*\b(bill|estimate|invoice|garage)\b", low) and r.claim_nos:
         r.intent, r.why_lower = "calculation", True
+    elif re.search(r"\b(payout|pay-?out|pay out|settlement|net (amount|figure|payout)|payable (figure|amount|sum)|(admissible|approvable) amount|"
+                   r"amount (payable|admissible|we can approve|to be paid|to approve)|payable|be paid|get paid|receive|compensation)\b", low) \
+            and (r.claim_nos or re.search(r"\bmy claim\b|^\s*(and|also|aur)\b", low)):
+        r.intent = "calculation"
     elif re.search(r"\b(work out|calculate|compute)\b|\bpayable amount\b|\bhow much (will|do|does|did|should)\b.*\b(pay|owe)\b|\bwhat we owe\b|\badmissible payable\b|\bhow much will it pay\b|\bhow much (will )?(i|we) (get|receive)\b|\bhow much (is|will be) (payable|owed)\b|\bhow much will (it|that|this|lanesure|you)\b.*\b(pay|be)\b", low):
         r.intent = "calculation"
-    elif re.search(r"\bstatus of\b|\bwhat is the status\b|\bstatus\b", low) and (r.claim_nos or re.search(r"\bmy claim\b", low)):
+    elif re.search(r"\bstatus\b|\bstanding\b|\bstand(s)?\b|\bprogress\b|\bposition of\b|\bstate of\b|what happened to|where (is|does)\b", low) \
+            and (r.claim_nos or re.search(r"\bmy claim\b", low)):
         r.intent = "claim_status"
     elif re.search(r"\b(how much was paid|amount paid|paid on)\b", low) and r.claim_nos:
         r.intent = "claim_status"

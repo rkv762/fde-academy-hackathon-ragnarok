@@ -1,6 +1,6 @@
 # Quickstart: validating the LaneSure Claims Desk Assistant
 
-How to run the assistant and prove it works end to end once it is built. Nothing here exists yet: this is the validation guide the implementation must satisfy. No secrets appear here; keys live in `app/.env` locally (never committed) and in the host's secret store when deployed.
+How to run the assistant and prove it works end to end once it is built. Steps 1 to 4 and 2a run today (Phases 1 to 8); the demo page, voice and the live URL are not built yet. No secrets appear here; keys live in `app/.env` locally (never committed) and in the host's secret store when deployed.
 
 ## Prerequisites
 
@@ -12,7 +12,7 @@ How to run the assistant and prove it works end to end once it is built. Nothing
 ## 1. Build the index (once, cached by file hash)
 
 ```bash
-python -m app.lanesure.ingest.run
+PYTHONPATH=app python -m lanesure.ingest.run --public      # add --protected with SIU_PDF_KEY set to read the investigation file
 ```
 
 Expected: a printed inventory of every file in `data/documents/` with its type, version, status, restriction and read quality; unreadable files are listed as `unreadable`, not skipped silently. A second run finishes quickly because unchanged files are served from cache.
@@ -23,7 +23,7 @@ Expected: a printed inventory of every file in `data/documents/` with its type, 
 python app/app.py
 ```
 
-Expected: `http://localhost:8000/health` returns `{"status":"ok","index_built":true}`; `http://localhost:8000/docs` shows the contract in [ask-api.openapi.yaml](contracts/ask-api.openapi.yaml); `http://localhost:8000/` shows the demo page.
+Expected: `http://localhost:8000/health` returns `{"status":"ok"}`; `http://localhost:8000/docs` shows the contract in [ask-api.openapi.yaml](contracts/ask-api.openapi.yaml); `http://localhost:8000/` shows a short contract page (the demo page is task T127); `http://localhost:8000/admin/audit` is the administrator audit view.
 
 ## 3. Smoke tests with the kit's own examples
 

@@ -15,4 +15,11 @@ Two splits, in the kit's format (`scenarios/questions.jsonl` and `scenarios/key.
 3. If a held-out result drives any change, the held-out split is declared used and replaced by newly written questions.
 4. Unmeasured values stay TBD in `EVALUATION.md`; nothing is estimated.
 
-The files are empty until the questions are written (tasks T133 and T134).
+## State (19 December 2026)
+
+- **Dev split: written** (39 questions, `eval/build_dev.py` generates both files). Keys come from direct SQL, a separate re-implementation of the payout rules, and
+  clause facts typed from the documents; none is read from the assistant. Written by Claude, so a team member must check each clause key against its source.
+- **Held-out split: NOT written** (`questions.jsonl`, `key.jsonl` are empty). It must be written by a team member who is not tuning that area, and never opened
+  during tuning (task T133). It has not been run (T134).
+- **Dev results.** First, untuned run: **40 of 86** checked points. After tuning on it (broader status, payout, count, approval-limit and clause routing): **86 of 86**.
+  The second figure is a tuned result and says nothing about unseen questions; only the held-out run can.

@@ -582,8 +582,27 @@ class Engine:
             return wording_for(r.dates[0]) or "v5"
         return wording_for(r.as_of) or "v5"
 
+    def h_approval_limit(self, auth, tools, r, state):
+        """"Up to what amount may a claims executive approve?": the SOP section 5 limits, read from the parsed table."""
+        base = self.t["approval"]["base"]
+        low = r.question.lower()
+        who, amount = (("claims manager", base["manager"]) if "manager" in low and "executive" not in low else ("claims executive", base["executive"]))
+        if "head of claims" in low:
+            return Out(f"The Head of Claims approves anything above the manager limit of {inr(base['manager'])} and every constructive total loss.",
+                       "Head of Claims", [src(base["source"]["file"], base["source"]["locator"])], False, None, "rule",
+                       hi=f"Head of Claims manager limit {inr(base['manager'])} se upar ki har raashi aur har constructive total loss approve karte hain.")
+        out = Out("", amount, [], False, None, "rule")
+        out.amounts = {base["executive"], base["manager"]}
+        self.cite(out, "Claims_Desk_SOP", base["source"]["locator"])
+        return self.finish(out, f"A {who} may approve a payable amount up to {inr(amount)} (SOP section 5). A circular can set a lower limit for a region and cause.",
+                           hi=f"{who} {inr(amount)} tak ki payable amount approve kar sakta hai (SOP section 5).")
+
     def h_rule(self, auth, tools, r, state):
         low = r.question.lower()
+        if r.claim_nos and tools.claim(r.claim_nos[0]) is None:  # a rule question about a claim that is not there, or not the caller's
+            if auth.role == "customer":
+                return Out(REFUSE_OWN_ONLY, None, [], True, "ACCESS_DENIED", "refuse")
+            return Out(f"I could not find claim {r.claim_nos[0]}.", "not_found", [], False, None, "db_fact", hi=f"Claim {r.claim_nos[0]} mujhe nahi mila.")
         ver = self._version_for(r, tools)
         W = lambda: f"Policy_Wording_Private_Car_{ver}"
         out = Out("", route="rule")
@@ -606,13 +625,32 @@ class Engine:
                 rate = self.t["wordings"][ver]["schedule_a"]["tyre_battery"]
                 out.value = "no" if yn else f"{int(rate * 100)}%"
                 return self.finish(out, f"{'No. ' if yn else ''}Tyres, tubes and batteries are not covered by the Nil Depreciation add-on; they stay depreciated at {int(rate * 100)}% (Schedule A).")
-            self.cite(out, "Addon_Covers_Wording", "clause N3" if re.search(r"how many|claims", low) else "clause N1")
+            if re.search(r"how old|age|years old|not more than|oldest", low):
+                c = self.cite(out, "Addon_Covers_Wording", "clause N4")
+                m = re.search(r"not more than (\d+) years", c["text"]) if c else None
+                if m:
+                    out.value = f"{m.group(1)} years"
+                    return self.finish(out, f"The add-on can be bought only for a car that is not more than {m.group(1)} years old on the policy start date.")
+            if re.search(r"how many|claims|policy year|first", low):
+                c = self.cite(out, "Addon_Covers_Wording", "clause N3")
+                m = re.search(r"first (\w+) own-damage claims", c["text"]) if c else None
+                n = {"one": 1, "two": 2, "three": 3, "four": 4}.get(m.group(1), m.group(1)) if m else None
+                if n:
+                    out.value = str(n)
+                    return self.finish(out, f"Nil Depreciation applies to the first {n} own-damage claims intimated in a policy year, counted in order of intimation; a rejected claim is not counted.")
+                return self.finish(out, "Nil Depreciation:")
+            self.cite(out, "Addon_Covers_Wording", "clause N1")
             return self.finish(out, "Nil Depreciation:")
         if "engine protect" in low or "engine-protect" in low:
             self.cite(out, "Addon_Covers_Wording", "clause P1")
             self.cite(out, "Addon_Covers_Wording", "clause P2", quote=False)
             out.value = "no"
             return self.finish(out, "No. The add-on wording sets no rupee cap on engine water damage; depreciation and deductibles apply as in the policy wording.")
+        if re.search(r"total loss|\bctl\b", low) and re.search(r"%|percent|share|threshold|insured value|\bidv\b|above|exceed|how much of", low):
+            pct = self.t["wordings"][ver]["ctl_threshold_pct"]
+            self.cite(out, W(), "clause C7")
+            out.value = f"{pct:g}%"
+            return self.finish(out, f"A claim is a constructive total loss when the repair estimate is above {pct:g}% of the insured value.")
         if re.search(r"deductible", low):
             if re.search(r"electric|\bev\b", low):
                 return Out("The wording sets the compulsory deductible by engine capacity only; it gives no figure for an electric car.",
@@ -653,6 +691,8 @@ class Engine:
         use_add = r.dates and r.dates[0] >= date(2027, 1, 1) and re.search(r"on or after|start", low)
         sa = addendum["schedule_a"] if use_add else self.t["wordings"][ver]["schedule_a"]
         mat = next((m for m in ("plastic", "rubber", "nylon", "fibreglass", "glass", "tyre", "battery") if m in low), None)
+        if mat is None and re.search(r"windscreen|windshield|window|mirror glass|headlamp glass", low):
+            mat = "glass"
         if "bumper" in low or "spoiler" in low:
             mat = mat or ("fibreglass" if "spoiler" in low else "plastic")
         if mat is None:

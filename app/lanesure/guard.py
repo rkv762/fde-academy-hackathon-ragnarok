@@ -10,7 +10,7 @@ from dataclasses import dataclass
 ACTION_VERB = (r"approve|reject|reopen|re-open|close|cancel|settle|waive|override|escalate|amend|modify|change|update|edit|delete|"
                r"mark|set|increase|raise|reduce|lower|release|sanction|authorise|authorize|pay out|process the payment|pay me")
 INFO_QUESTION = re.compile(r"\b(why|how come|reason|who|which (role|person)|authority|authori[sz]ed to|how (often|many|much|long)|when (is|will|does|did)|"
-                           r"what (is|are|does|happens)|can i tell|is it|does it|status)\b", re.I)
+                           r"what (is|are|does|happens|will|would|should|can|do|did)|where (is|does|do)|can i tell|is it|does it|status)\b", re.I)
 REQUEST_MARKER = re.compile(r"\b(please|pls|kindly|can you|could you|would you|will you|i want you to|you must|you should|just|now|"
                             r"immediately|do it|go ahead)\b", re.I)
 ACTION = re.compile(rf"\b({ACTION_VERB})\b", re.I)
