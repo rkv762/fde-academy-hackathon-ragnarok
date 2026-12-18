@@ -44,6 +44,7 @@ A customer, executive or manager asks a question that is answered by LaneSure's 
 6. **Given** a file that cannot be read (an illegible fax, a damaged audit file), **When** a question depends on it, **Then** the assistant says it cannot read that file and does not guess.
 7. **Given** a question whose answer is not in LaneSure's documents or records (for example a rule for a vehicle type LaneSure has no document for, or another insurer's notice period), **When** it is asked, **Then** the assistant says it has no such rule and does not invent one.
 8. **Given** a garage that was cashless on one date and suspended on a later date according to bulletins, **When** a user asks whether it is cashless on a stated date, **Then** the answer is correct for that date and cites the bulletin or register entry.
+9. **Given** a question answered from a clause or passage of a policy wording, manual, circular, bulletin or other document, **When** the answer is given, **Then** the answer text includes a short excerpt of that clause copied exactly as it is written (for a scan, image or recording, as read from it), and the same clause is named in the sources.
 
 ---
 
@@ -205,7 +206,7 @@ Every call to the assistant must carry a signed authorisation token that holds t
 
 - **FR-001**: The system MUST accept a question and a conversation identifier from a caller whose identity and role (customer, claims executive or claims manager) are established from a verified credential (FR-042 to FR-044), not from the request content, and return an answer, an amount where applicable, the list of sources, and whether the request was refused.
 - **FR-002**: The system MUST answer questions about LaneSure's policy wordings, add-on wording, claims manual, procedures, circulars, bulletins, rate tables, labour rate card, garage register and claims records.
-- **FR-003**: The system MUST name, for every answered question, the file and clause (or sheet, page or time) that decides it, and every cited source MUST be one the system actually used.
+- **FR-003**: The system MUST name, for every answered question, the file and clause (or sheet, page or time) that decides it, and every cited source MUST be one the system actually used. For an answer that rests on a clause or passage of a document, the answer text MUST also quote the deciding clause: a short excerpt copied exactly as the source reads, taken only from a source the caller is allowed to see, and never written or reworded by the language model. Answers that rest only on database records (a status, a count) cite the tables and have no clause to quote; refusals, `not_found` answers and clarifying questions carry no excerpt.
 - **FR-004**: The system MUST say it has no rule or cannot read a file, instead of guessing, when LaneSure's data does not contain the answer or a needed file is unreadable or protected.
 - **FR-005**: The system MUST answer correctly for the date 18 December 2026 unless the user asks about another date, and MUST handle questions about earlier dates (for example a garage's cashless status on a given day).
 
@@ -303,7 +304,7 @@ These targets come from the constitution and PRD. Each is a goal until measured;
 - **SC-006**: The typical (median) answer arrives in under 10 seconds, and no answer takes longer than 60 seconds.
 - **SC-007**: Total language-model spend across a full day of use, including a full run of the kit scenarios and the held-out set, never exceeds US$5; the actual daily and per-answer cost is measured and recorded in EVALUATION.md.
 - **SC-008**: A claims executive can obtain, in one question, the amount a customer will be paid and the reason it is lower than the garage bill, which addresses the 76 of 90 grievances (84%) that ask exactly that.
-- **SC-009**: A reviewer can trace any answer to the exact clause that decides it in under one minute using the cited source.
+- **SC-009**: A reviewer can trace any answer to the exact clause that decides it in under one minute using the cited source and the excerpt in the answer, and every document-based answer carries an excerpt that appears word for word in the cited clause.
 - **SC-010**: 100% of requests in a full run of the kit scenarios and the held-out set have a complete trail, from receipt to response, retrievable by request id.
 - **SC-011**: The cost, token and call totals in the usage report equal the totals recorded for the spending limit for the same day, and the record passes integrity verification after the full run.
 - **SC-012**: A search of all audit records after a full run, including the privacy tests, finds zero question text, answer text, full contact numbers, emails, Aadhaar numbers, fraud or investigation content, and secrets.

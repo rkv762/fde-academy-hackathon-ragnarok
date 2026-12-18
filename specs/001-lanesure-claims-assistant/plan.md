@@ -122,7 +122,7 @@ Layered and **fail closed** (a check that cannot run ends the request with a saf
 | Retrieval | Eligibility filter before ranking (status, as-of date, wording version, role, subject visibility); authority order; cross-references |
 | Tool | Read-only connection; whitelisted parameterised statements; untrusted free text quoted |
 | Generation | Fixed prompts; at most two calls; structured output |
-| Validation | Amounts equal computed values; every source was used; scrubber for phone, email, Aadhaar, secrets, restricted content |
+| Validation | Amounts equal computed values; every source was used; the quoted clause excerpt is word for word in a chunk actually used and visible to the caller; scrubber for phone, email, Aadhaar, secrets, restricted content |
 | Operations | US$5 daily ledger with the clarified behavior at the cap, scoped cache, model fallback, redacted logs |
 
 ## API Security

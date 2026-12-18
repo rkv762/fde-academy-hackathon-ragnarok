@@ -76,6 +76,7 @@ Spec success criteria SC-008 to SC-014. All results are **TBD** until the checks
 |---|---|---|
 | One-question answer with the amount and why it is below the garage bill (SC-008) | Amount and reason with clauses in one answer | TBD |
 | Longest time to trace an answer to its cited clause (SC-009) | Under 1 minute | TBD |
+| Document-based answers whose quoted excerpt appears word for word in the cited clause (SC-009, FR-003) | 100% | TBD |
 | Requests with a complete trail by request id after a full run (SC-010) | 100% | TBD |
 | Usage report totals versus the spend ledger, and integrity verification (SC-011) | Equal; passes | TBD |
 | Question text, answer text, personal data, restricted content or secrets found in audit records (SC-012) | 0 | TBD |

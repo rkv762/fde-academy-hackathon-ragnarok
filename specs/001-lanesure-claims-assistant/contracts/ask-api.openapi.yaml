@@ -235,6 +235,9 @@ components:
       properties:
         answer:
           type: string
+          description: >
+            Reply text in the user's language. For a document-based answer it includes a short excerpt of the
+            deciding clause copied exactly from the cited source.
         value:
           description: >
             Number (amount or count), or a string such as yes, no, a status, a role, a rate, a period,

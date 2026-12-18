@@ -120,7 +120,7 @@ State holds identifiers only, never answer text or personal data.
 
 | Field | Rule |
 |---|---|
-| `answer` | Reply text in the user's language |
+| `answer` | Reply text in the user's language. For a document-based answer it includes a short verbatim excerpt of the deciding clause, inserted by code from `Chunk.text` of a chunk actually used (never written or reworded by the model); none for database-only answers, refusals, `not_found` and clarifying questions |
 | `value` | Short answer: amount as number, count, `yes`/`no`, status, role, rate, period, time, date; `not_found`; or null when there is no short answer (for example when asking which claim) |
 | `sources` | One entry per source: file plus clause, sheet, page or time, or `database` plus tables; entries are checked against the chunks actually used |
 | `refused` | true for refusals only; "daily limit reached", "could not complete in time" and "service temporarily unavailable" are **not** refusals (spec edge cases) |

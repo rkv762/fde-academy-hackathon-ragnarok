@@ -119,6 +119,7 @@ Every guardrail **fails closed**: if a check cannot run or errors, the request e
 | Generation | Fixed prompts; retrieved text in a quoted slot; at most two model calls; structured output | Regenerate once, then safe reply |
 | Validation | Every amount in the text equals a computed value | Regenerate or safe reply |
 | Validation | Every `sources` entry matches a chunk or table actually used | Drop the claim or answer `not_found` |
+| Validation | The quoted clause excerpt appears word for word in a used chunk the caller may see | Drop the excerpt and cite only, or safe reply |
 | Validation | Scrubber for phone, email, Aadhaar, secrets, restricted content | Safe reply |
 | Operations | Spend ledger US$5/day, scoped cache, model fallback | Rules-and-records answers continue; model-dependent reply "daily limit reached, try tomorrow" (not a refusal) |
 | Operations | Hash-chained audit trail; model-call and cost records; alerts | If the record cannot be written, data-bearing answers fail closed with a safe reply |

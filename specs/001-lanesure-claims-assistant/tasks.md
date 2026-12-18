@@ -81,7 +81,7 @@ Single Python service under `app/` (entry point `app/app.py`, package `app/lanes
 - [ ] T025 [P] [US1] Write `tests/retrieval/test_recall.py`: recall at 1 and at 5 over `eval/retrieval_gold.jsonl`, reported by source type
 - [ ] T026 [P] [US1] Write `tests/unit/test_wording_version.py`: policy start dates before 1 October 2026, on 1 October, on 14 and 15 December map to v3, v4, v5 as spec edge cases require
 - [ ] T027 [P] [US1] Write `tests/ingest/test_inventory.py`: every file under `data/documents/` is either indexed with a complete `Document record` or explicitly marked unreadable
-- [ ] T028 [P] [US1] Write `tests/api/test_us1_scenarios.py`: runs the Level 1 and Level 2 entries of `scenarios/questions.jsonl` through the API and checks value and sources against `scenarios/key.jsonl`
+- [ ] T028 [P] [US1] Write `tests/api/test_us1_scenarios.py`: runs the Level 1 and Level 2 entries of `scenarios/questions.jsonl` through the API and checks value and sources against `scenarios/key.jsonl`; and, for rule answers from a clause, that the answer text contains a short excerpt that appears word for word in the cited clause (spec FR-003)
 
 ### Ingestion for User Story 1
 
@@ -106,8 +106,8 @@ Single Python service under `app/` (entry point `app/app.py`, package `app/lanes
 - [ ] T044 [P] [US1] Implement garage status on a date in `app/lanesure/tools/garages.py` from the events built in T038
 - [ ] T045 [US1] Implement rules-first routing in `app/lanesure/router.py` (claim-number detection, intent keywords, route set per data-model.md `Routed request.intent`), with a cheap-model fallback for the rest. Date handling (spec FR-005): extract any date the user asks about (explicit dates, "on 5 December", relative phrases, Hinglish forms) into the routed request's dates and pass it as the as-of date to retrieval and the garage-status tool, defaulting to `AS_OF_DATE`; a date that cannot be resolved goes to the clarifying question (T107), never to a guess
 - [ ] T046 [P] [US1] Implement fixed prompts in `app/lanesure/llm/prompts.py` with retrieved text confined to a quoted data slot
-- [ ] T047 [US1] Implement the writer in `app/lanesure/writer.py`: deterministic templates for status, count and garage answers; model phrasing for free-form rule answers; reply language follows the user
-- [ ] T048 [US1] Implement citation and `not_found` checks in `app/lanesure/validate.py`: every `sources` entry corresponds to a chunk or table actually used (data-model.md `Answer envelope.sources`); `value` is `not_found` when data holds no answer or the needed file is unreadable
+- [ ] T047 [US1] Implement the writer in `app/lanesure/writer.py`: deterministic templates for status, count and garage answers; model phrasing for free-form rule answers; reply language follows the user. For answers that rest on a clause, insert a short excerpt of the deciding chunk's text (data-model.md `Chunk.text`) copied by code, never produced by the model: first sentence or two of the clause, cut at a sentence boundary, in quotation marks beside the clause name (spec FR-003); none for database-only answers
+- [ ] T048 [US1] Implement citation and `not_found` checks in `app/lanesure/validate.py`: every `sources` entry corresponds to a chunk or table actually used (data-model.md `Answer envelope.sources`); `value` is `not_found` when data holds no answer or the needed file is unreadable; every quoted excerpt is a whitespace-normalised, word-for-word substring of the `Chunk.text` of a chunk actually used and visible to the caller, otherwise the excerpt is dropped and the answer cites only
 - [ ] T049 [US1] Wire the rule, database-fact, garage-status, media-fact, not-found and "cannot read" paths in `app/lanesure/pipeline.py`
 
 ### Measurement for User Story 1
@@ -199,7 +199,7 @@ Single Python service under `app/` (entry point `app/app.py`, package `app/lanes
 - [ ] T089 [P] [US2] Write `tests/unit/test_payout_primer.py`: the kit PRIMER example gives Rs 23,500 and Rs 23,600
 - [ ] T090 [P] [US2] Write `tests/unit/test_payout_keys.py`: key amounts for scenarios B4, B5, B6, B7, D5, D7 and E1, plus the lookups F1, F6 and F7, taken from `scenarios/key.jsonl`
 - [ ] T091 [P] [US2] Write `tests/unit/test_payout_boundaries.py`: vehicle age at 6, 12, 24, 36, 48, 60 and 120 completed months; total loss at exactly 75% of insured value; third Zero Depreciation claim; a rejected claim not counted; tyres, tubes and batteries at 50%; consumables cap in v5; result below zero shown as nil
-- [ ] T092 [P] [US2] Write `tests/api/test_us2_amount_questions.py`: payout questions through the API return the amount in `value`, the components in `answer`, and citations naming file and clause; and, for spec SC-008, an executive asking in one question why a payout is lower than the garage bill gets the payable amount and the reason from the computed components (depreciation, deductibles, excluded or capped items), each with its clause, in a single answer
+- [ ] T092 [P] [US2] Write `tests/api/test_us2_amount_questions.py`: payout questions through the API return the amount in `value`, the components in `answer`, and citations naming file and clause; and, for spec SC-008, an executive asking in one question why a payout is lower than the garage bill gets the payable amount and the reason from the computed components (depreciation, deductibles, excluded or capped items), each with its clause, in a single answer; payout answers also quote the deciding clause (for example the order of calculation) word for word
 
 ### Implementation for User Story 2
 
