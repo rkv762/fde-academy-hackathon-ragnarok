@@ -73,6 +73,9 @@ TEMPLATES: dict[str, Template] = {
         "SELECT s.* FROM surveys s JOIN claims c ON c.claim_no = s.claim_no "
         f"JOIN policies p ON p.policy_no = c.policy_no WHERE s.claim_no = :claim_no AND {_SCOPE} ORDER BY s.survey_date",
         untrusted=("remarks",)),
+    "claims_for_policy": Template(
+        "SELECT c.claim_no, c.intimation_date, c.status FROM claims c JOIN policies p ON p.policy_no = c.policy_no "
+        f"WHERE c.policy_no = :policy_no AND {_SCOPE} ORDER BY c.intimation_date, c.claim_no"),
     "garage_by_id": Template("SELECT g.* FROM garages g WHERE g.garage_id = :garage_id", scoped=False),
 }
 

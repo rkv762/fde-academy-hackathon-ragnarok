@@ -27,6 +27,11 @@ def load_env_file(path: Path | None = None) -> None:
             os.environ.setdefault(key.strip(), val.strip())
 
 
+def _repo_path(raw: str) -> Path:
+    p = Path(raw)
+    return p if p.is_absolute() else REPO_ROOT / p
+
+
 def _int(name: str, default: int | None) -> int | None:
     raw = os.environ.get(name, "").strip()
     return int(raw) if raw else default
@@ -114,7 +119,7 @@ def load_settings() -> Settings:
         },
         rate_limit_per_credential=_int("RATE_LIMIT_PER_CREDENTIAL", None),
         rate_limit_per_source=_int("RATE_LIMIT_PER_SOURCE", None),
-        index_dir=Path(os.environ.get("INDEX_DIR") or ".index"),
+        index_dir=_repo_path(os.environ.get("INDEX_DIR") or ".index"),
         log_debug=_bool("LOG_DEBUG", False),
         published_contacts_file=os.environ.get("PUBLISHED_CONTACTS_FILE", ""),
     )

@@ -45,3 +45,11 @@ class ClaimTools:
 
     def garage(self, garage_id: str) -> dict | None:
         return self._one("garage_by_id", garage_id=garage_id)
+
+    def claim_rank(self, claim: dict, policy: dict) -> int | None:
+        """Position of this claim among the policy's own-damage claims in the policy year, by intimation order, a rejected
+        claim not counted (add-on clause N3)."""
+        rows = sql.run(self.conn, self.auth, "claims_for_policy", {"policy_no": claim["policy_no"]}).rows
+        live = [r["claim_no"] for r in rows if r["status"] != "rejected"
+                and policy["start_date"] <= r["intimation_date"] <= policy["end_date"]]
+        return live.index(claim["claim_no"]) + 1 if claim["claim_no"] in live else None

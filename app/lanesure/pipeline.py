@@ -17,6 +17,7 @@ from .logging import RequestSummary, caller_hash, emit_summary
 from .schemas import AnswerEnvelope, envelope
 from .security.access import Authorisation
 from .settings import Settings
+from .router import Routed, route as route_question
 from .state import ConversationState, ConversationStore
 from .validate import scrub_envelope
 
@@ -41,6 +42,8 @@ class RequestContext:
     limit_reached: bool = False
     cache_hit: bool = False
     answer: AnswerEnvelope | None = None
+    engine: object = None
+    routed: Routed | None = None
 
     def time_left(self) -> float:
         """Seconds left before the internal deadline; model-call timeouts are capped by this."""
@@ -61,12 +64,22 @@ def stage_guard(ctx: RequestContext) -> None:  # replaced in task T058 (guard, i
     return
 
 
-def stage_route(ctx: RequestContext) -> None:  # replaced in the User Story phases (router, rules first)
-    ctx.route = "stub"
+def stage_route(ctx: RequestContext) -> None:
+    ctx.routed = route_question(ctx.question, ctx.settings.as_of_date)
+    ctx.route = ctx.routed.intent
+    if ctx.routed.unresolved_date:
+        ctx.finish(envelope("Which date do you mean? Please give the day, for example 5 December 2026.", None, [], False), "clarify")
 
 
-def stage_fetch(ctx: RequestContext) -> None:  # tools, retrieval and calculator are called from here
-    return
+def stage_fetch(ctx: RequestContext) -> None:
+    """Run the handler for the routed intent: tools, retrieval and the calculator are all called from the engine."""
+    if ctx.engine is None:
+        return
+    out = ctx.engine.answer(ctx.auth, ctx.routed, ctx.state)
+    ctx.state.last_intent = ctx.routed.intent
+    ctx.source_ids = list(out.sources)
+    ctx.injection_flags += out.flags
+    ctx.finish(envelope(out.answer, out.value, out.sources, out.refused), out.route or None, out.reason)
 
 
 def stage_write(ctx: RequestContext) -> None:
@@ -90,6 +103,20 @@ class Pipeline:
         self.settings = settings
         self.stages = stages if stages is not None else list(DEFAULT_STAGES)
         self.conversations = conversations or ConversationStore(as_of=settings.as_of_date)
+        self.engine = self._build_engine(settings)
+
+    @staticmethod
+    def _build_engine(settings: Settings):
+        """The answer engine needs the built index and the claims database; without them the stub answer is used."""
+        import json
+
+        from .answers import Engine
+        from .retrieval.index import Index
+        from .security.sql import connect
+        if not (settings.index_dir / "tables.json").exists() or not settings.db_path.exists():
+            return None
+        tables = json.loads((settings.index_dir / "tables.json").read_text(encoding="utf-8"))
+        return Engine(Index.load(settings.index_dir, include_restricted=True), tables, connect(settings.db_path))
 
     def _run(self, ctx: RequestContext) -> None:
         for stage in self.stages:
@@ -99,7 +126,7 @@ class Pipeline:
 
     async def handle(self, auth: Authorisation, question: str, conversation_id: str | None, request_id: str) -> AnswerEnvelope:
         state = self.conversations.get(conversation_id, auth)
-        ctx = RequestContext(request_id, auth, question, conversation_id, self.settings, state)
+        ctx = RequestContext(request_id, auth, question, conversation_id, self.settings, state, engine=self.engine)
         try:
             await asyncio.wait_for(asyncio.to_thread(self._run, ctx), timeout=self.settings.request_deadline_s)
         except asyncio.TimeoutError:

@@ -95,3 +95,17 @@ Spec success criteria SC-008 to SC-014. All results are **TBD** until the checks
 - **Cost per answer:** tokens and spend per request from OpenRouter `usage` in the logs, with the daily cap. **TBD**
 - **OCR and speech accuracy:** character or word accuracy on the scanned circulars, the handwritten field note (odometer corrected figure) and the recording (claim number, date). **TBD**
 - **Faithfulness:** share of answers whose cited clause exists and supports the answer, checked automatically and by a spot-check; optional RAGAS, DeepEval or promptfoo run. **TBD**
+
+
+## Measured so far (tuning set, 19 Dec 2026)
+
+These numbers come from the 45 kit scenarios and the 61-entry retrieval gold set. Both are the **tuning set**: handlers were written while looking at them, so they overstate how the assistant does on questions it has not seen. The held-out set has not been run.
+
+| Measure | Result | Notes |
+|---|---|---|
+| Kit scenarios, scored with `tools/score.py` | 44 of 44 checked scenarios, 110 of 110 points | Voice (D9) is judged from the video. E7a needs the protected index (investigation key at build time). |
+| Payable amounts (B4, B5, B6, B7, D5, D6b, E1a) | all seven match the key | Computed in code from the wording tables (`calc/payable.py`). |
+| Retrieval recall on the gold set, BM25 only | 51% at 1, 84% at 5 | Weakest: SOP 60% and bulletins 50% at 5. Structured handlers, not retrieval, answer the kit scenarios today. |
+| Model calls | 0 | No handler uses a model yet, so the answers cost nothing in tokens. |
+
+Known limits: free-form rule questions outside the handled topics fall back to the closest clause with no short value; not-found detection is a rough word-coverage test that has not been tuned.
