@@ -102,5 +102,9 @@ def built_index():
 
     from lanesure.ingest.run import build
 
+    import os
+
     root = Path(__file__).resolve().parents[1]
-    return build(root / "data" / "documents", root / ".index", protected=False)
+    # When SIU_PDF_KEY is set (a local protected build), tests build protected so the investigation scenario can run.
+    key = os.environ.get("SIU_PDF_KEY")
+    return build(root / "data" / "documents", root / ".index", protected=bool(key), siu_key=key or None)
