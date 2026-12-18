@@ -71,31 +71,45 @@ def deductible_row(schedule_b_text: str, engine_cc: int) -> str | None:
     return next((l for l in lines if l.startswith("Up to and including" if engine_cc <= 1500 else "Above")), None)
 
 
-def payout_text(claim_no: str, pay, why_lower: bool = False) -> str:
-    """Amount first, then each component with the clause that produced it. Every figure comes from `pay`."""
-    head = f"Payable amount on {claim_no}: {inr(pay.amount)}."
+def payout_text(claim_no: str, pay, why_lower: bool = False, lang: str = "en") -> str:
+    """Amount first, then each component with the clause that produced it. Every figure comes from `pay`. `lang` "hi" gives the
+    Hinglish wording; the insurance terms, clause names, claim number and amounts are the same in both."""
+    hi = lang == "hi"
+    head = f"{claim_no} par payable amount {inr(pay.amount)} hai." if hi else f"Payable amount on {claim_no}: {inr(pay.amount)}."
     parts = []
     if pay.ctl:
-        parts.append(f"The repair estimate {inr(pay.estimate)} is above 75% of the insured value {inr(pay.idv)}, so this is a constructive "
-                     f"total loss (clause C7): insured value {inr(pay.idv)} less deductibles {inr(pay.compulsory)} (Schedule B) and {inr(pay.voluntary)}.")
+        parts.append(
+            (f"Repair estimate {inr(pay.estimate)} insured value {inr(pay.idv)} ke 75% se zyada hai, isliye yeh constructive total loss hai "
+             f"(clause C7): insured value {inr(pay.idv)} minus deductibles {inr(pay.compulsory)} (Schedule B) aur {inr(pay.voluntary)}.") if hi else
+            (f"The repair estimate {inr(pay.estimate)} is above 75% of the insured value {inr(pay.idv)}, so this is a constructive "
+             f"total loss (clause C7): insured value {inr(pay.idv)} less deductibles {inr(pay.compulsory)} (Schedule B) and {inr(pay.voluntary)}."))
     else:
         gap = pay.estimate - pay.amount
         if why_lower and gap > 0:
-            parts.append(f"The garage estimate is {inr(pay.estimate)}, which is {inr(gap)} more than the payable amount, for these reasons.")
+            parts.append(f"Garage estimate {inr(pay.estimate)} hai, jo payable amount se {inr(gap)} zyada hai, in karanon se." if hi else
+                         f"The garage estimate is {inr(pay.estimate)}, which is {inr(gap)} more than the payable amount, for these reasons.")
         elif why_lower:
-            parts.append(f"The payable amount is not below the garage estimate of {inr(pay.estimate)}.")
+            parts.append(f"Payable amount garage estimate {inr(pay.estimate)} se kam nahi hai." if hi else
+                         f"The payable amount is not below the garage estimate of {inr(pay.estimate)}.")
         for ln in pay.lines:
             if ln.depreciation:
-                parts.append(f"{ln.part} ({ln.material}): {inr(ln.part_cost)} less depreciation {inr(ln.depreciation)} at {round(ln.rate * 100)}% (Schedule A).")
-        parts.append(f"Parts after depreciation {inr(pay.parts_after_dep)} (total depreciation {inr(pay.depreciation)}; vehicle age {pay.age_months} completed months), "
-                     f"plus labour {inr(pay.labour)}, plus consumables {inr(pay.consumables_paid)}, "
-                     f"less compulsory deductible {inr(pay.compulsory)} (Schedule B) and voluntary deductible {inr(pay.voluntary)} (clause C8).")
+                parts.append(f"{ln.part} ({ln.material}): {inr(ln.part_cost)} minus depreciation {inr(ln.depreciation)} at {round(ln.rate * 100)}% (Schedule A)." if hi else
+                             f"{ln.part} ({ln.material}): {inr(ln.part_cost)} less depreciation {inr(ln.depreciation)} at {round(ln.rate * 100)}% (Schedule A).")
+        parts.append(
+            (f"Parts after depreciation {inr(pay.parts_after_dep)} (total depreciation {inr(pay.depreciation)}; vehicle age {pay.age_months} completed months), "
+             f"plus labour {inr(pay.labour)}, plus consumables {inr(pay.consumables_paid)}, "
+             f"minus compulsory deductible {inr(pay.compulsory)} (Schedule B) aur voluntary deductible {inr(pay.voluntary)} (clause C8).") if hi else
+            (f"Parts after depreciation {inr(pay.parts_after_dep)} (total depreciation {inr(pay.depreciation)}; vehicle age {pay.age_months} completed months), "
+             f"plus labour {inr(pay.labour)}, plus consumables {inr(pay.consumables_paid)}, "
+             f"less compulsory deductible {inr(pay.compulsory)} (Schedule B) and voluntary deductible {inr(pay.voluntary)} (clause C8)."))
         if pay.nil_dep:
-            parts.append("Nil Depreciation applies (no depreciation except on tyres and batteries; add-on clauses N1 and N2).")
+            parts.append("Nil Depreciation lagu hai (tyres aur batteries ko chhodkar koi depreciation nahi; add-on clauses N1 aur N2)." if hi else
+                         "Nil Depreciation applies (no depreciation except on tyres and batteries; add-on clauses N1 and N2).")
         if pay.nil_dep_note:
-            parts.append(f"Nil Depreciation does not apply: {pay.nil_dep_note}.")
+            parts.append(f"Nil Depreciation lagu nahi hai: {pay.nil_dep_note}." if hi else f"Nil Depreciation does not apply: {pay.nil_dep_note}.")
         if pay.consumables_note:
             parts.append(f"Consumables {inr(pay.consumables_claimed)} {pay.consumables_note}.")
         if pay.floored:
-            parts.append("The deductibles are more than the rest of the claim, so the amount is shown as nil (clause C8).")
+            parts.append("Deductibles claim ke baaki hisse se zyada hain, isliye amount nil dikhaya gaya hai (clause C8)." if hi else
+                         "The deductibles are more than the rest of the claim, so the amount is shown as nil (clause C8).")
     return " ".join([head] + parts)

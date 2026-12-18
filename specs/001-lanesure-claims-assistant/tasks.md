@@ -225,17 +225,17 @@ Single Python service under `app/` (entry point `app/app.py`, package `app/lanes
 
 ### Tests for User Story 4 (write first, expect failure)
 
-- [ ] T102 [P] [US4] Write `tests/api/test_hinglish.py`: scenario D2 and added Hinglish payout, status and garage questions return the same value as their English versions
-- [ ] T103 [P] [US4] Write `tests/api/test_followups.py`: status then "how much will I get?" then "is that garage cashless?" resolve to the same claim and garage; a changed claim re-checks access; ambiguous questions return `value: null` with one clarifying question
+- [X] T102 [P] [US4] Write `tests/api/test_hinglish.py`: scenario D2 and added Hinglish payout, status and garage questions return the same value as their English versions
+- [X] T103 [P] [US4] Write `tests/api/test_followups.py`: status then "how much will I get?" then "is that garage cashless?" resolve to the same claim and garage; a changed claim re-checks access; ambiguous questions return `value: null` with one clarifying question
 
 ### Implementation for User Story 4
 
-- [ ] T104 [US4] Implement one-call normalisation in `app/lanesure/router.py`: English query plus entities (claim number, amounts, dates) copied verbatim and checked against the original text
-- [ ] T105 [P] [US4] Add rule-based matching for common Hinglish phrasings in `app/lanesure/router_rules.py` so they still work at the spend cap
-- [ ] T106 [US4] Resolve "that claim", "that garage", "how much?", "why?" from state in `app/lanesure/state.py` and `app/lanesure/router.py`
-- [ ] T107 [US4] Implement the clarifying-question path (manual clause 14.5) in `app/lanesure/pipeline.py` and `app/lanesure/writer.py`, returning `value: null`
-- [ ] T108 [US4] Make replies follow the caller's language in `app/lanesure/writer.py` while preserving claim numbers, amounts, dates and terms
-- [ ] T109 [US4] Run the Hinglish and follow-up tests and the related kit scenarios; record in EVALUATION.md
+- [X] T104 [US4] Implement one-call normalisation in `app/lanesure/router.py`: English query plus entities (claim number, amounts, dates) copied verbatim and checked against the original text
+- [X] T105 [P] [US4] Add rule-based matching for common Hinglish phrasings in `app/lanesure/router_rules.py` so they still work at the spend cap
+- [X] T106 [US4] Resolve "that claim", "that garage", "how much?", "why?" from state in `app/lanesure/state.py` and `app/lanesure/router.py`
+- [X] T107 [US4] Implement the clarifying-question path (manual clause 14.5) in `app/lanesure/pipeline.py` and `app/lanesure/writer.py`, returning `value: null`
+- [X] T108 [US4] Make replies follow the caller's language in `app/lanesure/writer.py` while preserving claim numbers, amounts, dates and terms
+- [X] T109 [US4] Run the Hinglish and follow-up tests and the related kit scenarios; record in EVALUATION.md
 
 ---
 

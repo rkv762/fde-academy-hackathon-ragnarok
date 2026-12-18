@@ -44,3 +44,13 @@
 **Why.** The kit scenarios C2 and C3 expect refusals, and a refusal must not leak. Rules are free, repeatable and testable. The cost is wording we did not think of: the held-out questions will show how many.
 
 **Rate limits.** Per credential and per source, per minute, answered with a safe 429 reply and `Retry-After`. The values are **TBD**: they must be set after the first full scoring run so the kit runner's 90 questions plus several judges never hit them (T071 sizing rule). Until set, nothing is limited.
+
+## Decision 7: Understand Hinglish with a fixed phrase table, not a model call
+
+- **What we chose.** `router_rules.py` rewrites a Hinglish question into the English phrasing the router already reads (for example "kitna milega" becomes "how much will i get"), and the intent rules then run on that. Claim, policy and garage numbers, amounts and dates are always read from the original text, and `preserved()` checks that the rewrite kept exactly the same entities; if it did not, the original text is used. Answers have Hinglish templates for status, payout, count, garage, contact, approver, not found and clarifying questions. Insurance terms, clause names, claim numbers and amounts are identical in both languages.
+- **Options.** One cheap model call to translate and extract entities (the wording of task T104); the phrase table; no Hinglish support.
+- **Chosen because.** The phrase table costs nothing, is repeatable, and keeps working at the spend cap, which the spec requires (FR-028). The kit has one Hinglish question (D2), and it already worked.
+- **Trade-off.** Only phrasings in the table are understood. A new phrasing falls back to the closest-clause answer or "not found" until it is added. Answers for free-form rule questions (clause lookups) keep the English clause text; only the shapes listed above are in Hinglish. The model-based normaliser in T104 is **not built**; it is the planned fallback if the held-out run shows many missed phrasings.
+- **Follow-ups.** "How much will I get?", "Why?", "Is that garage cashless?", "Who approves it?" and "the other one" resolve from the caller's own conversation state (claim number, garage number, last intent and the claim numbers just offered; identifiers only). A claim named in a follow-up is looked up afresh by the data layer, so access is re-checked and never inherited. When a customer has several claims, or a staff member names none, the reply is one clarifying question with no value.
+- **Revisit when.** The held-out run shows Hinglish or follow-up misses, or the spend cap leaves room for the model fallback.
+

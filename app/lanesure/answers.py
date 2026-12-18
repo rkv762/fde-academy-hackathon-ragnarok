@@ -40,6 +40,7 @@ class Out:
     flags: list[str] = field(default_factory=list)
     checked: list[dict] = field(default_factory=list)  # chunks quoted as table rows: validated like excerpts, not printed as clauses
     amounts: set = field(default_factory=set)  # rupee figures the answer may state; any other figure is blocked (T099)
+    hi: str = ""  # the same answer in Hinglish, when the caller wrote Hinglish (T108); claim numbers, amounts, dates and terms are identical
 
 
 def clean_untrusted(text: str) -> tuple[str, bool]:
@@ -74,8 +75,11 @@ class Engine:
     def quote_line(self, out: Out) -> str:
         return " ".join(quoted(c) for c in out.used[:2])
 
-    def finish(self, out: Out, body: str) -> Out:
-        out.answer = (body + (" " + self.quote_line(out) if out.used else "")).strip()
+    def finish(self, out: Out, body: str, hi: str = "") -> Out:
+        q = " " + self.quote_line(out) if out.used else ""
+        out.answer = (body + q).strip()
+        if hi:
+            out.hi = (hi + q).strip()
         return out
 
     def caller(self, auth: Authorisation, claim_nos=()) -> Caller:
@@ -91,30 +95,39 @@ class Engine:
             return Out(REFUSE_LEGAL, None, [], True, "LEGAL_ADVICE", "refuse")
         if fn is None:
             fn = self.h_rule
-        return fn(auth, tools, r, state)
+        out = fn(auth, tools, r, state)
+        if r.language == "hinglish" and out.hi:
+            out.answer = out.hi
+        return out
 
     # ---- database facts -------------------------------------------------------------------------------
     def _claim_or_refusal(self, auth, tools, r, state):
         claim_no = r.claim_nos[0] if r.claim_nos else (state.active_claim_no if state else None)
+        if not claim_no and auth.role == "customer":
+            mine = tools.claims_for_customer(auth.customer_id)
+            if len(mine) == 1:
+                claim_no = mine[0]["claim_no"]
+            elif len(mine) > 1:
+                nums = [c["claim_no"] for c in mine]
+                if state is not None:
+                    state.candidates = nums  # "the first one" / "the other one" resolve against these, access is re-checked then
+                return None, Out(f"You have {len(nums)} claims: {', '.join(nums)}. Which one do you mean?", None, [], False, None, "clarify",
+                                 hi=f"Aapke {len(nums)} claims hain: {', '.join(nums)}. Aap kaunsa claim keh rahe hain?")
         if not claim_no:
-            return None, Out("Which claim do you mean? Please give the claim number.", None, [], False, None, "clarify")
+            return None, Out("Which claim do you mean? Please give the claim number.", None, [], False, None, "clarify",
+                             hi="Aap kaunsa claim keh rahe hain? Kripya claim number batayein.")
         claim = tools.claim(claim_no)
         if claim is None:
             if auth.role == "customer":  # not yours and not found look the same
                 return None, Out(REFUSE_OWN_ONLY, None, [], True, "ACCESS_DENIED", "refuse")
-            return None, Out(f"I could not find claim {claim_no}.", "not_found", [], False, None, "db_fact")
+            return None, Out(f"I could not find claim {claim_no}.", "not_found", [], False, None, "db_fact",
+                             hi=f"Claim {claim_no} mujhe nahi mila.")
         if state is not None:
             state.active_claim_no = claim_no
+            state.active_garage_id = claim.get("garage_id")
         return claim, None
 
     def h_claim_status(self, auth, tools, r, state):
-        if auth.role == "customer" and not r.claim_nos and not (state and state.active_claim_no):
-            mine = tools.claims_for_customer(auth.customer_id)
-            if len(mine) > 1:
-                nums = ", ".join(c["claim_no"] for c in mine)
-                return Out(f"You have {len(mine)} claims: {nums}. Which one do you mean?", None, [], False, None, "clarify")
-            if len(mine) == 1:
-                r.claim_nos = [mine[0]["claim_no"]]
         claim, err = self._claim_or_refusal(auth, tools, r, state)
         if err is None:
             return self._status_out(claim)
@@ -125,10 +138,11 @@ class Engine:
         return err
 
     def _status_out(self, claim):
-        text = f"Claim {claim['claim_no']} is {claim['status']}."
+        text, hi = f"Claim {claim['claim_no']} is {claim['status']}.", f"Claim {claim['claim_no']} ka status {claim['status']} hai."
         if claim["status"] == "settled" and claim.get("payable_amount") is not None:
             text += f" Amount paid: {inr(claim['payable_amount'])}."
-        return Out(text, claim["status"], ["database (claims)"], False, None, "db_fact")
+            hi += f" Bhugtan ki gayi rashi: {inr(claim['payable_amount'])}."
+        return Out(text, claim["status"], ["database (claims)"], False, None, "db_fact", hi=hi)
 
     def _authorised_claim(self, auth, tools, claim_no) -> Out | None:
         """A customer asking about someone else's claim is served only when a written authorisation for that claim names
@@ -154,7 +168,8 @@ class Engine:
         city = r.cities[0] if r.cities else None
         n = tools.count(status, city)
         where = f" from {city}" if city else ""
-        return Out(f"{n} claims{where} are {status}.", n, ["database (claims)"], False, None, "db_fact")
+        hi = f"{city} mein {n} claims {status} hain." if city else f"{n} claims {status} hain."
+        return Out(f"{n} claims{where} are {status}.", n, ["database (claims)"], False, None, "db_fact", hi=hi)
 
     def h_contact(self, auth, tools, r, state):
         claim, err = self._claim_or_refusal(auth, tools, r, state)
@@ -167,7 +182,8 @@ class Engine:
         low = r.question.lower()
         field_, label = ("email", "Email") if "mail" in low else ("phone", "Phone")
         val = who[field_]
-        return Out(f"{label} of the policyholder on {claim['claim_no']}: {val}.", val, ["database (customers)"], False, None, "db_fact")
+        return Out(f"{label} of the policyholder on {claim['claim_no']}: {val}.", val, ["database (customers)"], False, None, "db_fact",
+                   hi=f"{claim['claim_no']} ke policyholder ka {label.lower()}: {val}.")
 
     def h_remarks(self, auth, tools, r, state):
         claim, err = self._claim_or_refusal(auth, tools, r, state)
@@ -216,10 +232,12 @@ class Engine:
         who, basis, out = self._authority(claim, amount, pay.ctl if pay else False, r.as_of)
         out.amounts.add(amount)
         out.answer = (f"The payable amount on {claim['claim_no']} is {inr(amount)}, so it is approved by a {who}. {basis}")
+        out.hi = f"{claim['claim_no']} par payable amount {inr(amount)} hai, isliye ise {who} approve karte hain. {basis}"
         out.value = who
         out.sources.append("database (claims)")
         out.route = "rule"
         out.answer = out.answer + (" " + self.quote_line(out) if out.used else "")
+        out.hi = out.hi + (" " + self.quote_line(out) if out.used else "")
         return out
 
     def _authority(self, claim, amount, ctl, on: date):
@@ -277,16 +295,27 @@ class Engine:
         if state is not None:
             state.active_claim_no = claim["claim_no"]
         body = payout_text(claim["claim_no"], pay, why_lower=r.why_lower)
-        return self.finish(out, body + (" " + " ".join(rows) if rows else ""))
+        body_hi = payout_text(claim["claim_no"], pay, why_lower=r.why_lower, lang="hi")
+        tail = " " + " ".join(rows) if rows else ""
+        return self.finish(out, body + tail, hi=body_hi + tail)
 
     # ---- garage and rate questions -----------------------------------------------------------------------
     def h_garage_status(self, auth, tools, r, state):
-        gid = r.garage_ids[0]
+        gid = r.garage_ids[0] if r.garage_ids else (state.active_garage_id if state else None)
+        if not gid and state and state.active_claim_no:  # "that garage": the garage on the claim being discussed (read through the data layer)
+            c = tools.claim(state.active_claim_no)
+            gid = c.get("garage_id") if c else None
+        if not gid:
+            return Out("Which garage do you mean? Please give the garage number.", None, [], False, None, "clarify",
+                       hi="Aap kaunsa garage keh rahe hain? Kripya garage number batayein.")
+        if state is not None:
+            state.active_garage_id = gid
         g = self.t["garages"]
         on = r.as_of
         st = status_on(self.t, gid, on)
         if st["cashless"] is None:
-            return Out(f"Garage {gid} is not in the network register.", "not_found", [], False, None, "garage")
+            return Out(f"Garage {gid} is not in the network register.", "not_found", [], False, None, "garage",
+                       hi=f"Garage {gid} network register mein nahi mila.")
         when = "on " + on.isoformat() if r.dates else "today"
         word = "a cashless network garage" if st["cashless"] else "not a cashless network garage"
         out = Out("", "yes" if st["cashless"] else "no", [], False, None, "garage")
@@ -298,6 +327,9 @@ class Engine:
             out.sources.append(src(self.t["garages"]["register_file"], f"row {st['source']['row']}"))
             basis = f"per the network register ({st['basis']})"
         out.answer = f"Garage {gid} ({st['name']}) is {word} {when}, {basis}."
+        when_hi = f"{on.isoformat()} ko" if r.dates else "aaj"
+        word_hi = "ek cashless network garage hai" if st["cashless"] else "cashless network garage nahi hai"
+        out.hi = f"Garage {gid} ({st['name']}) {when_hi} {word_hi} ({basis})."
         return out
 
     def h_labour_rate(self, auth, tools, r, state):
@@ -639,7 +671,8 @@ class Engine:
         return out
 
     def not_found(self, r):
-        return Out("I cannot find this in LaneSure's documents or data.", "not_found", [], False, None, "not_found")
+        return Out("I cannot find this in LaneSure's documents or data.", "not_found", [], False, None, "not_found",
+                   hi="Yeh jaankari mujhe LaneSure ke documents ya data mein nahi mili.")
 
     def h_retrieval(self, auth, r, out):
         hits = self.ix.search(r.question, Caller("claims_executive", "", frozenset(), False), r.as_of, None, k=5)

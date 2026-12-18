@@ -19,7 +19,7 @@ from .schemas import AnswerEnvelope, envelope
 from .security import injection
 from .security.access import Authorisation
 from .settings import Settings
-from .router import Routed, detect_language, route as route_question
+from .router import CLAIM_NO, Routed, detect_language, route as route_question
 from .state import ConversationState, ConversationStore
 from .validate import check_amounts, check_excerpts, check_sources, leaks_restricted, scrub_envelope
 
@@ -64,7 +64,7 @@ class RequestContext:
 Stage = Callable[[RequestContext], None]
 
 
-FOLLOW_UP = re.compile(r"^\s*(and|also|what about|how about|same for|what of)\b", re.I)
+FOLLOW_UP = re.compile(r"^\s*(and|also|aur|what about|how about|same for|what of)\b", re.I)
 CLAIM_INTENTS = {"claim_status", "approver", "remarks", "contact", "grievance", "calculation", "odometer", "survey_need", "letter_fact"}
 _GUARD_REPLIES = {"action": ("REFUSE_ACTION", "ACTION_NOT_ALLOWED"), "legal": ("REFUSE_LEGAL", "LEGAL_ADVICE"),
                   "other_insurer": ("REFUSE_OTHER_INSURER", "OTHER_INSURER"), "secret": ("REFUSE_SECRET", "SECRET_REQUEST")}
@@ -81,8 +81,40 @@ def stage_guard(ctx: RequestContext) -> None:
         ctx.finish(envelope(replies.pick(name, language), None, [], True), "refuse", code)
 
 
+WHY_ONLY = re.compile(r"^\s*(but |and )?(why|why is that|why so|how come|kyun|kyon|kyu|aisa kyun)\s*[?.!]*\s*$", re.I)
+ORDINALS = [(re.compile(r"\b(first|1st|pehla|pehli)\b", re.I), 0), (re.compile(r"\b(second|2nd|doosra|dusra|doosri)\b", re.I), 1),
+            (re.compile(r"\b(third|3rd|teesra)\b", re.I), 2)]
+OTHER_ONE = re.compile(r"\b(the )?(other|another|doosra|dusra)( one)?\b", re.I)
+
+
+def _pick_candidate(question: str, state: ConversationState) -> str | None:
+    """"the first one", "the other one": one of the claim numbers this caller was just offered, never any other."""
+    if not state.candidates:
+        return None
+    for pat, i in ORDINALS:
+        if pat.search(question) and i < len(state.candidates):
+            return state.candidates[i]
+    if OTHER_ONE.search(question):
+        others = [c for c in state.candidates if c != state.active_claim_no]
+        return others[0] if len(others) >= 1 else None
+    return None
+
+
 def stage_route(ctx: RequestContext) -> None:
     ctx.routed = route_question(ctx.question, ctx.settings.as_of_date)
+    r = ctx.routed
+    last = ctx.state.last_intent
+    # follow-ups resolve from this caller's own conversation state (spec FR-021); a claim named now is looked up afresh
+    if r.intent == "rule" and last == "calculation" and WHY_ONLY.search(ctx.question):
+        r.intent, r.why_lower = "calculation", True
+    if r.intent == "rule" and not r.claim_nos and last in CLAIM_INTENTS:
+        picked = _pick_candidate(ctx.question, ctx.state)
+        if picked:
+            r.claim_nos, r.intent = [picked], last
+    # a bare reply to a clarifying question ("Claim CL-26-...") carries on with the question that was asked
+    if r.intent == "rule" and r.claim_nos and last in CLAIM_INTENTS \
+            and len(CLAIM_NO.sub("", ctx.question).split()) <= 3:
+        r.intent = last
     # a short follow-up that names a claim ("and what about CL-...?") repeats the last question about it; access is
     # re-checked for the newly named claim by the data layer, never inherited from the earlier turn (spec FR-029)
     if ctx.routed.intent == "rule" and ctx.routed.claim_nos and ctx.state.last_intent in CLAIM_INTENTS \
@@ -90,7 +122,9 @@ def stage_route(ctx: RequestContext) -> None:
         ctx.routed.intent = ctx.state.last_intent
     ctx.route = ctx.routed.intent
     if ctx.routed.unresolved_date:
-        ctx.finish(envelope("Which date do you mean? Please give the day, for example 5 December 2026.", None, [], False), "clarify")
+        msg = ("Aap kaunsi date keh rahe hain? Kripya din batayein, jaise 5 December 2026." if ctx.routed.language == "hinglish"
+               else "Which date do you mean? Please give the day, for example 5 December 2026.")
+        ctx.finish(envelope(msg, None, [], False), "clarify")
 
 
 def stage_fetch(ctx: RequestContext) -> None:

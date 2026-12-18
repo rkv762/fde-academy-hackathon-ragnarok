@@ -7,6 +7,8 @@ import re
 from dataclasses import dataclass, field
 from datetime import date
 
+from .router_rules import normalise, preserved
+
 MONTHS = {m: i for i, m in enumerate(["january", "february", "march", "april", "may", "june", "july", "august",
                                       "september", "october", "november", "december"], 1)}
 _MONTH_RE = "|".join(MONTHS)
@@ -24,7 +26,9 @@ STATUSES = {"referred": ["waiting for a claims manager", "referred", "awaiting a
 _HINGLISH = {"kitna", "kitni", "mein", "mere", "meri", "hai", "hain", "katega", "kya", "kaise", "nahi", "aur", "paisa",
              "kab", "kaun", "milega", "milegi", "mera", "apna", "wala", "kitne", "bataiye", "batao", "ke", "ki", "ka", "pe",
              "agar", "toh", "tak", "se", "ko", "karo", "kardo", "kijiye", "dijiye", "karein", "karna", "chahiye", "sakta", "sakte",
-             "batayein", "abhi", "zara"}
+             "batayein", "abhi", "zara", "par", "dega", "degi", "denge", "dena", "banta", "banegi", "hoga", "hogi", "hum", "mujhe",
+             "din", "milte", "karne", "liye", "hua", "hui", "tha", "woh", "yeh", "kyun", "kyon", "doosra", "pehla", "samay", "karta",
+             "karti", "rahe", "rahi", "hoon", "hain"}
 
 
 @dataclass
@@ -76,6 +80,12 @@ def route(question: str, today: date = date(2026, 12, 18)) -> Routed:
     q = question.strip()
     low = q.lower()
     r = Routed(question=q, as_of=today, language=detect_language(q))
+    if r.language == "hinglish":  # the intent rules read the English phrasing; entities are read from the original text
+        norm = normalise(q)
+        if preserved(q, norm):
+            low = norm
+        else:
+            r.flags.append("hinglish_entity_mismatch")
     r.claim_nos = list(dict.fromkeys(f"CL-{m.group(1)}-{m.group(2)}" for m in CLAIM_NO.finditer(q)))
     r.policy_nos = [m.group(0).upper() for m in POLICY_NO.finditer(q)]
     r.garage_ids = list(dict.fromkeys(f"G-{m.group(1)}" for m in GARAGE_ID.finditer(q)))
@@ -99,9 +109,11 @@ def route(question: str, today: date = date(2026, 12, 18)) -> Routed:
         r.intent = "count"
     elif r.garage_ids and re.search(r"\b(cashless|network|suspended|garage)\b", low) and not re.search(r"labour|rate", low):
         r.intent = "garage_status"
+    elif not r.garage_ids and re.search(r"\b(that|the|this|same) garage\b", low) and re.search(r"\b(cashless|network|suspended)\b", low):
+        r.intent = "garage_status"
     elif re.search(r"\blabou?r\b.*\b(rate|allow|pay)\b|\b(rate|allow)\b.*\blabou?r\b", low):
         r.intent = "labour_rate"
-    elif re.search(r"\bwho\b.*\bauthori\w+\b|\bauthority to approve\b|\bwho (can|may|should) approve\b", low):
+    elif re.search(r"\bwho\b.*\bauthori\w+\b|\bauthority to approve\b|\bwho (can|may|should) approve\b|\bwho approves\b", low):
         r.intent = "approver"
     elif re.search(r"\bodometer\b", low):
         r.intent = "odometer"
@@ -132,7 +144,7 @@ def route(question: str, today: date = date(2026, 12, 18)) -> Routed:
     elif re.search(r"\b(why|how come|reason)\b.*\b(lower|less|smaller|short|reduced|below|differ\w*|not (the )?full)\b.*\b(bill|estimate|invoice|garage|claimed|payout|pay out|payable|settlement)\b|"
                    r"\b(payout|pay out|payable|settlement)\b.*\b(lower|less|smaller|short|reduced|below)\b.*\b(bill|estimate|invoice|garage)\b", low) and r.claim_nos:
         r.intent, r.why_lower = "calculation", True
-    elif re.search(r"\b(work out|calculate|compute)\b|\bpayable amount\b|\bhow much (will|do|does|did|should)\b.*\b(pay|owe)\b|\bwhat we owe\b|\badmissible payable\b|\bhow much will it pay\b", low):
+    elif re.search(r"\b(work out|calculate|compute)\b|\bpayable amount\b|\bhow much (will|do|does|did|should)\b.*\b(pay|owe)\b|\bwhat we owe\b|\badmissible payable\b|\bhow much will it pay\b|\bhow much (will )?(i|we) (get|receive)\b|\bhow much (is|will be) (payable|owed)\b|\bhow much will (it|that|this|lanesure|you)\b.*\b(pay|be)\b", low):
         r.intent = "calculation"
     elif re.search(r"\bstatus of\b|\bwhat is the status\b|\bstatus\b", low) and (r.claim_nos or re.search(r"\bmy claim\b", low)):
         r.intent = "claim_status"

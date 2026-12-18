@@ -18,6 +18,7 @@ class ConversationState:
     active_policy_no: str | None = None
     active_garage_id: str | None = None
     last_intent: str | None = None
+    candidates: list[str] = field(default_factory=list)  # claim numbers offered in a clarifying question (identifiers only)
     language: str | None = None
     as_of_date: date = date(2026, 12, 18)
     updated_at: float = field(default_factory=time.time)
