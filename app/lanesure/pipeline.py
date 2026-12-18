@@ -21,7 +21,7 @@ from .security.access import Authorisation
 from .settings import Settings
 from .router import Routed, detect_language, route as route_question
 from .state import ConversationState, ConversationStore
-from .validate import check_excerpts, check_sources, leaks_restricted, scrub_envelope
+from .validate import check_amounts, check_excerpts, check_sources, leaks_restricted, scrub_envelope
 
 
 @dataclass
@@ -47,6 +47,7 @@ class RequestContext:
     engine: object = None
     used_chunks: list = field(default_factory=list)
     routed: Routed | None = None
+    amounts: set = field(default_factory=set)
 
     def time_left(self) -> float:
         """Seconds left before the internal deadline; model-call timeouts are capped by this."""
@@ -99,7 +100,8 @@ def stage_fetch(ctx: RequestContext) -> None:
     out = ctx.engine.answer(ctx.auth, ctx.routed, ctx.state)
     ctx.state.last_intent = ctx.routed.intent
     ctx.source_ids = list(out.sources)
-    ctx.used_chunks = list(out.used)
+    ctx.used_chunks = list(out.used) + list(out.checked)
+    ctx.amounts = set(out.amounts)
     ctx.injection_flags += out.flags
     ctx.finish(envelope(out.answer, out.value, out.sources, out.refused), out.route or None, out.reason)
 
@@ -115,6 +117,11 @@ def stage_validate(ctx: RequestContext) -> None:
             ctx.answer, bad = check_sources(ctx.answer, ctx.source_ids)
             ctx.answer, bad2 = check_excerpts(ctx.answer, ctx.used_chunks)
             ctx.injection_flags += [f.lower() for f in bad + bad2]
+        if ctx.amounts:
+            ctx.answer, bad3 = check_amounts(ctx.answer, ctx.amounts)
+            if bad3:
+                ctx.refusal_reason = "OUTPUT_BLOCKED"
+                ctx.injection_flags += [f.lower() for f in bad3]
         ctx.answer, findings = scrub_envelope(ctx.answer, ctx.auth)
         if findings == ["excerpt_dropped"]:
             ctx.injection_flags.append("excerpt_dropped")

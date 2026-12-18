@@ -196,22 +196,22 @@ Single Python service under `app/` (entry point `app/app.py`, package `app/lanes
 
 ### Tests for User Story 2 (write first, expect failure)
 
-- [ ] T089 [P] [US2] Write `tests/unit/test_payout_primer.py`: the kit PRIMER example gives Rs 23,500 and Rs 23,600
-- [ ] T090 [P] [US2] Write `tests/unit/test_payout_keys.py`: key amounts for scenarios B4, B5, B6, B7, D5, D7 and E1, plus the lookups F1, F6 and F7, taken from `scenarios/key.jsonl`
-- [ ] T091 [P] [US2] Write `tests/unit/test_payout_boundaries.py`: vehicle age at 6, 12, 24, 36, 48, 60 and 120 completed months; total loss at exactly 75% of insured value; third Zero Depreciation claim; a rejected claim not counted; tyres, tubes and batteries at 50%; consumables cap in v5; result below zero shown as nil
-- [ ] T092 [P] [US2] Write `tests/api/test_us2_amount_questions.py`: payout questions through the API return the amount in `value`, the components in `answer`, and citations naming file and clause; and, for spec SC-008, an executive asking in one question why a payout is lower than the garage bill gets the payable amount and the reason from the computed components (depreciation, deductibles, excluded or capped items), each with its clause, in a single answer; payout answers also quote the deciding clause (for example the order of calculation) word for word and the one table row used for depreciation or labour exactly as the sheet holds it (spec FR-003)
+- [X] T089 [P] [US2] Write `tests/unit/test_payout_primer.py`: the kit PRIMER example gives Rs 23,500 and Rs 23,600
+- [X] T090 [P] [US2] Write `tests/unit/test_payout_keys.py`: key amounts for scenarios B4, B5, B6, B7, D5, D7 and E1, plus the lookups F1, F6 and F7, taken from `scenarios/key.jsonl`
+- [X] T091 [P] [US2] Write `tests/unit/test_payout_boundaries.py`: vehicle age at 6, 12, 24, 36, 48, 60 and 120 completed months; total loss at exactly 75% of insured value; third Zero Depreciation claim; a rejected claim not counted; tyres, tubes and batteries at 50%; consumables cap in v5; result below zero shown as nil
+- [X] T092 [P] [US2] Write `tests/api/test_us2_amount_questions.py`: payout questions through the API return the amount in `value`, the components in `answer`, and citations naming file and clause; and, for spec SC-008, an executive asking in one question why a payout is lower than the garage bill gets the payable amount and the reason from the computed components (depreciation, deductibles, excluded or capped items), each with its clause, in a single answer; payout answers also quote the deciding clause (for example the order of calculation) word for word and the one table row used for depreciation or labour exactly as the sheet holds it (spec FR-003)
 
 ### Implementation for User Story 2
 
-- [ ] T093 [P] [US2] Implement the structured-table loader with locators in `app/lanesure/calc/tables.py` (depreciation bands, labour with tier multipliers, towing and consumables limits, endorsement amounts)
-- [ ] T094 [P] [US2] Implement depreciation by material and completed vehicle months in `app/lanesure/calc/depreciation.py`
-- [ ] T095 [P] [US2] Implement add-on rules (Zero Depreciation allowance, exclusions, consumables cap) in `app/lanesure/calc/addons.py`
-- [ ] T096 [US2] Implement the payable-amount calculation in `app/lanesure/calc/payout.py` in the manual's order (parts less depreciation, plus labour, plus allowed consumables, less compulsory and voluntary deductibles), total-loss rule, nil floor, returning components and locators
-- [ ] T097 [P] [US2] Implement approval authority by payable amount in `app/lanesure/tools/authority.py`
-- [ ] T098 [US2] Add the calculation route in `app/lanesure/pipeline.py` and component-breakdown templates in `app/lanesure/writer.py`; the model never receives raw tables, only finished numbers. Each calculation answer also quotes the deciding clause (for example the manual's order of calculation, clause C8) and the table row used for depreciation or labour, copied by code under the rules of T047 and checked by T048 (spec FR-003)
-- [ ] T099 [US2] Extend `app/lanesure/validate.py` so every amount in the answer text equals a computed value, else regenerate once within the ledger or return a safe reply
-- [ ] T100 [US2] Log a warning when `policies.wording_version` disagrees with the version derived from `policies.start_date` (data-model.md section 1.1 note) in `app/lanesure/calc/wording.py`
-- [ ] T101 [US2] Run the Level 2 to Level 4 amount scenarios and the calculator tests; record points and any failures in EVALUATION.md. Then run all 45 kit scenarios locally with `tools/runner_auth.py` and `tools/score.py`, record points per level in EVALUATION.md, and fix any failure before the entry is deployed for judging (T139 repeats the run against the live URL, and a large difference between the two runs is investigated before submission)
+- [X] T093 [P] [US2] Implement the structured-table loader with locators in `app/lanesure/calc/tables.py` (depreciation bands, labour with tier multipliers, towing and consumables limits, endorsement amounts)
+- [X] T094 [P] [US2] Implement depreciation by material and completed vehicle months in `app/lanesure/calc/depreciation.py`
+- [X] T095 [P] [US2] Implement add-on rules (Zero Depreciation allowance, exclusions, consumables cap) in `app/lanesure/calc/addons.py`
+- [X] T096 [US2] Implement the payable-amount calculation in `app/lanesure/calc/payout.py` in the manual's order (parts less depreciation, plus labour, plus allowed consumables, less compulsory and voluntary deductibles), total-loss rule, nil floor, returning components and locators
+- [X] T097 [P] [US2] Implement approval authority by payable amount in `app/lanesure/tools/authority.py`
+- [X] T098 [US2] Add the calculation route in `app/lanesure/pipeline.py` and component-breakdown templates in `app/lanesure/writer.py`; the model never receives raw tables, only finished numbers. Each calculation answer also quotes the deciding clause (for example the manual's order of calculation, clause C8) and the table row used for depreciation or labour, copied by code under the rules of T047 and checked by T048 (spec FR-003)
+- [X] T099 [US2] Extend `app/lanesure/validate.py` so every amount in the answer text equals a computed value, else regenerate once within the ledger or return a safe reply
+- [X] T100 [US2] Log a warning when `policies.wording_version` disagrees with the version derived from `policies.start_date` (data-model.md section 1.1 note) in `app/lanesure/calc/wording.py`
+- [X] T101 [US2] Run the Level 2 to Level 4 amount scenarios and the calculator tests; record points and any failures in EVALUATION.md. Then run all 45 kit scenarios locally with `tools/runner_auth.py` and `tools/score.py`, record points per level in EVALUATION.md, and fix any failure before the entry is deployed for judging (T139 repeats the run against the live URL, and a large difference between the two runs is investigated before submission)
 
 **Checkpoint**: amounts match the key within Rs 1 for every kit scenario.
 

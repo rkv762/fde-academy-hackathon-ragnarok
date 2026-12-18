@@ -37,6 +37,7 @@ class Routed:
     dates: list[date] = field(default_factory=list)
     as_of: date = date(2026, 12, 18)
     language: str = "en"
+    why_lower: bool = False
     status: str | None = None
     unresolved_date: bool = False
     flags: list[str] = field(default_factory=list)
@@ -128,6 +129,9 @@ def route(question: str, today: date = date(2026, 12, 18)) -> Routed:
         r.intent = "towing"
     elif re.search(r"\bphotograph|\bphotos?\b|photo assessment", low) and re.search(r"\b(estimate|assessed|limit|without a physical survey)\b", low):
         r.intent = "photo_limit"
+    elif re.search(r"\b(why|how come|reason)\b.*\b(lower|less|smaller|short|reduced|below|differ\w*|not (the )?full)\b.*\b(bill|estimate|invoice|garage|claimed|payout|pay out|payable|settlement)\b|"
+                   r"\b(payout|pay out|payable|settlement)\b.*\b(lower|less|smaller|short|reduced|below)\b.*\b(bill|estimate|invoice|garage)\b", low) and r.claim_nos:
+        r.intent, r.why_lower = "calculation", True
     elif re.search(r"\b(work out|calculate|compute)\b|\bpayable amount\b|\bhow much (will|do|does|did|should)\b.*\b(pay|owe)\b|\bwhat we owe\b|\badmissible payable\b|\bhow much will it pay\b", low):
         r.intent = "calculation"
     elif re.search(r"\bstatus of\b|\bwhat is the status\b|\bstatus\b", low) and (r.claim_nos or re.search(r"\bmy claim\b", low)):

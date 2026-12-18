@@ -99,13 +99,15 @@ Spec success criteria SC-008 to SC-014. All results are **TBD** until the checks
 
 ## Measured so far (tuning set, 19 Dec 2026)
 
-These numbers come from the 45 kit scenarios and the 61-entry retrieval gold set. Both are the **tuning set**: handlers were written while looking at them, so they overstate how the assistant does on questions it has not seen. The held-out set has not been run.
+These numbers come from the 45 kit scenarios and the 61-entry retrieval gold set. Both are the **tuning set**: handlers were written while looking at them, so they overstate how the assistant does on questions it has not seen. The held-out set has not been run. The dev split (`eval/dev.jsonl`) is still empty (task T133), so payout questions beyond the kit have not been measured.
 
 | Measure | Result | Notes |
 |---|---|---|
 | Kit scenarios, scored with `tools/score.py` | 44 of 44 checked scenarios, 110 of 110 points | Voice (D9) is judged from the video. E7a needs the protected index (investigation key at build time). |
 | Payable amounts (B4, B5, B6, B7, D5, D6b, E1a) | all seven match the key | Computed in code from the wording tables (`calc/payable.py`). |
 | Retrieval recall on the gold set, BM25 only | 51% at 1, 84% at 5 | Weakest: SOP 60% and bulletins 50% at 5. Structured handlers, not retrieval, answer the kit scenarios today. |
+| Payout calculator and answers (Phase 6) | 45 new tests pass; the 8 payout scenarios and 3 limit lookups match the key within Rs 1 | PRIMER example Rs 23,500 (v3) and Rs 23,600 (v4); age boundaries at 6, 12, 24, 36, 48, 60, 120 completed months; total loss at exactly 75% is a repair, 75,001 of 100,000 is a total loss; third Zero Depreciation claim; rejected claim not counted; tyres at 50% under Nil Depreciation; v5 consumables cap; nil floor. Hand-worked expected values, not read back from the calculator. |
+| All 53 kit questions over HTTP with `tools/runner_auth.py` and a signed application token, 19 Dec 2026, local | 110 of 110 checked points (Level 1: 7/7, Level 2: 28/28, Level 3: 51/51, Level 4: 24/24) | Tuning set. T139 repeats this against the live URL. |
 | Security suite (T072), `tests/security`, 165 tests | all pass, 0 leaks | Role matrix (three roles against another customer's claim, phone, email, Aadhaar, fraud flag, investigation findings, letters, chats, grievances), planted instructions, refusals in English and Hinglish, follow-up and conversation isolation, secrets, rate limits, fail-closed stages, scrubber, no write path, log hygiene. Written by us, so it shows the controls work against the cases we thought of, not against every attack. |
 | Model calls | 0 | No handler uses a model yet, so the answers cost nothing in tokens. |
 

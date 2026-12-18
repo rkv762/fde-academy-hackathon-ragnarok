@@ -111,3 +111,25 @@ def built_index():
     # When SIU_PDF_KEY is set (a local protected build), tests build protected so the investigation scenario can run.
     key = os.environ.get("SIU_PDF_KEY")
     return build(root / "data" / "documents", root / ".index", protected=bool(key), siu_key=key or None)
+
+
+# ---- the real answer engine on the real data room (used by the answer and payout tests) ----
+@pytest.fixture(scope="session")
+def pipe(built_index):
+    from lanesure.pipeline import Pipeline
+    from lanesure.settings import load_settings
+
+    p = Pipeline(load_settings())
+    assert p.engine is not None, "index or database missing"
+    return p
+
+
+@pytest.fixture(scope="session")
+def ask(pipe):
+    import asyncio
+
+    from lanesure.security.access import build_authorisation
+
+    def _ask(role, uid, q, conv=None):
+        return asyncio.run(pipe.handle(build_authorisation(role, uid), q, conv, "t"))
+    return _ask

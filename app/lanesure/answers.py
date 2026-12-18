@@ -16,9 +16,10 @@ from .retrieval.expand import expand
 from .retrieval.index import Caller, Index
 from .router import Routed
 from .security.access import Authorisation
+from .tools import authority
 from .tools.claims import ClaimTools
 from .tools.garages import status_on
-from .writer import inr, quoted, src
+from .writer import deductible_row, depreciation_row, inr, payout_text, quoted, src
 
 from .replies import (CUSTOMER_NEUTRAL, REFUSE_ACTION, REFUSE_LEGAL, REFUSE_OWN_ONLY, UNDER_REVIEW)  # noqa: E402
 from .security import injection as inj  # noqa: E402
@@ -37,6 +38,8 @@ class Out:
     route: str = ""
     used: list[dict] = field(default_factory=list)  # chunks whose text was quoted
     flags: list[str] = field(default_factory=list)
+    checked: list[dict] = field(default_factory=list)  # chunks quoted as table rows: validated like excerpts, not printed as clauses
+    amounts: set = field(default_factory=set)  # rupee figures the answer may state; any other figure is blocked (T099)
 
 
 def clean_untrusted(text: str) -> tuple[str, bool]:
@@ -211,6 +214,7 @@ class Engine:
         if amount is None:
             return Out("I cannot work out the payable amount for this claim yet.", "not_found", [], False, None, "rule")
         who, basis, out = self._authority(claim, amount, pay.ctl if pay else False, r.as_of)
+        out.amounts.add(amount)
         out.answer = (f"The payable amount on {claim['claim_no']} is {inr(amount)}, so it is approved by a {who}. {basis}")
         out.value = who
         out.sources.append("database (claims)")
@@ -222,29 +226,16 @@ class Engine:
         ap = self.t["approval"]
         ex, mg = ap["base"]["executive"], ap["base"]["manager"]
         out = Out("", route="rule")
-        self.cite(out, ap["base"]["source"]["file"][3:] if False else "Claims_Desk_SOP", ap["base"]["source"]["locator"], quote=False)
+        self.cite(out, "Claims_Desk_SOP", ap["base"]["source"]["locator"], quote=False)
         basis = f"Authority is decided by the payable amount, under SOP section 5 (executive up to {inr(ex)}, manager up to {inr(mg)})."
-        ov = self._override(claim, on)
+        ov = authority.override_for(self.t, claim, on)
         if ov:
             ex, mg = ov["executive"], ov["manager"] or mg
-            c = self.cite(out, ov["source"]["file"].split("_scanned")[0].split(".pdf")[0], ov["source"]["locator"])
+            self.cite(out, ov["source"]["file"].split("_scanned")[0].split(".pdf")[0], ov["source"]["locator"])
             basis = (f"Circular {ov['circular']} sets the executive limit at {inr(ex)} and the manager limit at {inr(mg)} "
                      f"for this claim, in place of SOP section 5.")
-        if ctl or amount > mg:
-            return "Head of Claims", basis, out
-        return ("claims executive" if amount <= ex else "claims manager"), basis, out
-
-    def _override(self, claim, on: date):
-        """An approval override in force on the approval day that names this claim's region and cause."""
-        for ov in self.t["approval"]["overrides"]:
-            frm = date.fromisoformat(ov["effective_from"])
-            if on < frm or (ov.get("effective_to") and on > date.fromisoformat(ov["effective_to"])):
-                continue
-            cities = REGION_CITIES.get(ov["region"], set())
-            flood = "flood" in (claim["cause"] or "") or "rain" in (claim["cause"] or "")
-            if claim["loss_city"] in cities and flood and claim["intimation_date"] >= "2026-12-01":
-                return ov
-        return None
+        out.amounts |= {ex, mg}
+        return authority.decide(amount, ctl, ex, mg), basis, out
 
     # ---- payable amount ---------------------------------------------------------------------------------
     def _payable(self, tools, claim):
@@ -263,31 +254,30 @@ class Engine:
             return Out("I could not find the repair items for this claim.", "not_found", ["database (claim_items)"], False, None, "calc")
         out = Out("", pay.amount, ["database (claims, policies, claim_items)"], False, None, "calc")
         for f, loc in pay.sources:
-            self.cite(out, f.split(".")[0][3:] if False else _stem(f), loc, quote=False)
-        if "Addon" not in " ".join(out.sources) and (pay.nil_dep or pay.nil_dep_note or pay.consumables_claimed):
+            self.cite(out, _stem(f), loc, quote=False)
+        if pay.nil_dep or pay.nil_dep_note or pay.consumables_claimed:
             self.cite(out, "Addon_Covers_Wording", "clause N3" if (pay.nil_dep or pay.nil_dep_note) else "clause K1", quote=False)
-        c8 = self.chunk(f"Policy_Wording_Private_Car_{pay.version}", "clause C7" if pay.ctl else "clause C8")
+        ver = f"Policy_Wording_Private_Car_{pay.version}"
+        c8 = self.chunk(ver, "clause C7" if pay.ctl else "clause C8")
         if c8:
             out.used.append(c8)
-        lines = []
-        if pay.ctl:
-            lines.append(f"The repair estimate {inr(pay.estimate)} is above 75% of the insured value {inr(pay.idv)}, so this is a "
-                         f"constructive total loss: insured value {inr(pay.idv)} less deductibles {inr(pay.compulsory)} and {inr(pay.voluntary)}.")
-        else:
-            dep = sum(l.depreciation for l in pay.lines)
-            lines.append(f"Parts after depreciation {inr(pay.parts_after_dep)} (depreciation {inr(dep)}; vehicle age {pay.age_months} months), "
-                         f"plus labour {inr(pay.labour)}, plus consumables {inr(pay.consumables_paid)}, "
-                         f"less compulsory deductible {inr(pay.compulsory)} and voluntary deductible {inr(pay.voluntary)}.")
-            if pay.nil_dep:
-                lines.append("Nil Depreciation applies (no depreciation except on tyres and batteries).")
-            if pay.nil_dep_note:
-                lines.append(f"Nil Depreciation does not apply: {pay.nil_dep_note}.")
-            if pay.consumables_note:
-                lines.append(f"Consumables {inr(pay.consumables_claimed)} {pay.consumables_note}.")
-        body = f"Payable amount on {claim['claim_no']}: {inr(pay.amount)}. " + " ".join(lines)
+        rows = []
+        a_chunk, b_chunk = self.chunk(ver, "Schedule A"), self.chunk(ver, "Schedule B")
+        if a_chunk and not pay.ctl:
+            row = depreciation_row(a_chunk["text"], pay)
+            if row:
+                rows.append(f'{a_chunk["locator"]} row: "{row}"')
+                out.checked.append(a_chunk)
+        if b_chunk:
+            row = deductible_row(b_chunk["text"], pay.engine_cc)
+            if row:
+                rows.append(f'{b_chunk["locator"]} row: "{row}"')
+                out.checked.append(b_chunk)
+        out.amounts = pay.allowed_amounts()
         if state is not None:
             state.active_claim_no = claim["claim_no"]
-        return self.finish(out, body)
+        body = payout_text(claim["claim_no"], pay, why_lower=r.why_lower)
+        return self.finish(out, body + (" " + " ".join(rows) if rows else ""))
 
     # ---- garage and rate questions -----------------------------------------------------------------------
     def h_garage_status(self, auth, tools, r, state):
@@ -670,7 +660,6 @@ class Engine:
         return Out("Which claim do you mean? Please give the claim number.", None, [], False, None, "clarify")
 
 
-REGION_CITIES = {"West-3": {"Pune", "Kolhapur", "Satara"}}
 
 
 def _stem(file_name: str) -> str:

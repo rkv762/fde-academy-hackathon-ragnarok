@@ -67,3 +67,19 @@ def check_sources(env: AnswerEnvelope, allowed: list[str]) -> tuple[AnswerEnvelo
     if len(keep) == len(env.sources):
         return env, []
     return envelope(env.answer, env.value, keep, env.refused), ["SOURCE_NOT_USED"]
+
+
+_AMOUNT = re.compile(r"\u20b9\s?([0-9][0-9,]*)")
+
+
+def amounts_in(text: str) -> list[int]:
+    return [int(m.group(1).replace(",", "")) for m in _AMOUNT.finditer(text)]
+
+
+def check_amounts(env: AnswerEnvelope, allowed: set[int]) -> tuple[AnswerEnvelope, list[str]]:
+    """Every rupee figure the answer states, outside quoted excerpts, must be a figure the code computed or read (T099).
+    A figure that is not is never shown: the answer is replaced by the safe reply."""
+    stated = amounts_in(_QUOTE.sub("", env.answer))
+    if all(a in allowed for a in stated):
+        return env, []
+    return envelope(replies.INTERNAL), ["AMOUNT_NOT_COMPUTED"]
