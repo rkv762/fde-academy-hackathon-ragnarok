@@ -15,6 +15,8 @@ Build the single question-answering endpoint described in the spec as a **determ
 5. **Write** the reply with a cheap model (or a template, when no model is needed) from verified facts only; amounts in the text must equal the computed value.
 6. **Validate** (amount, citation exists in the retrieved set, masking, no leaked secrets) and **log** one redacted line per request.
 
+Roles, security measures, architecture diagrams and guardrails are set out in their own sections below and in [architecture.md](./architecture.md) and [security-and-guardrails.md](./security-and-guardrails.md).
+
 Voice (scenario D9) is handled **in the browser** (speech in and out on the demo page) over the same text endpoint, so it adds no server speech cost and cannot bypass any access check. Everything the spec requires of OCR and audio is done **once, at ingestion**, with results cached by file hash.
 
 Retrieval is built **in measured stages** (Principle VI): BM25 plus metadata filters first, then embeddings, then a reranker; each stage is kept only if recall on the gold set improves.
@@ -60,6 +62,68 @@ Retrieval is built **in measured stages** (Principle VI): BM25 plus metadata fil
 
 **Post-design re-check (after Phase 1)**: all eight still pass; the designed contracts add no write path, no new external service and no second endpoint beyond `/health`, the demo page and the admin log view.
 
+## Roles and Permissions
+
+Three roles, all trusted from the request (the kit treats the caller as already signed in). Full matrix, fixed reply texts and the six-layer reason why **no role can approve or change anything** are in [security-and-guardrails.md](./security-and-guardrails.md) section 1.
+
+| Capability | Customer | Claims executive | Claims manager |
+|---|---|---|---|
+| Public rules, circulars, procedures | Yes | Yes | Yes |
+| Claims and policies | Own only | All | All |
+| Phone and email | Own, last four characters | Masked to last four | Full |
+| Aadhaar | Last four digits | Last four digits | Last four digits |
+| Fraud flag and investigation findings | No | No ("under review by a manager") | Yes |
+| Restricted documents | No | No | Yes (secrets still scrubbed) |
+| **Approve, reject, reopen, change anything** | **No** | **No** | **No** |
+| **Write to the database** | **No** | **No** | **No** |
+
+"No write" is enforced by six independent layers: read-only database connection, whitelisted `SELECT` templates, no write tool in the tool set, no write route in the API, a guard that refuses action intents in every role, and `can_write` fixed to false in the authorisation object.
+
+## Security Measures
+
+The full list of twelve isolation measures and the seventeen-item threat model (with the test that proves each) is in [security-and-guardrails.md](./security-and-guardrails.md) sections 2 and 3. Headlines:
+
+- **One user cannot see another's data**: identity comes from the request, never from text; an object-level ownership check runs before any fetch; every SQL template requires the authorisation object and adds the owner predicate; claim-specific documents (letters, chats, notes, transcripts, recordings) carry a subject and are hidden from other customers; "not yours" and "not found" produce the same reply; executive contact data is masked at the data layer; conversation state is owner-bound and re-checked when the claim changes; the request cache is scoped; logs hold no text.
+- **Prompt injection**: instructions found in documents, remarks or grievances are data in a quoted slot; permissions and tools are chosen by code; attempts are flagged and logged.
+- **Secrets**: keys only in the host's secret store; the investigation file key and the password in the IT export never reach any answer; a scrubber runs for every role.
+- **Cost and abuse**: input size limit, per-caller rate limit, 60-second deadline, US$5 daily ledger.
+- **Residual risk, stated openly**: the role in the request is trusted (kit rule); production would use signed tokens.
+
+## Architecture
+
+Diagrams in [architecture.md](./architecture.md): system context, the enterprise claims intelligence component view, request and refusal sequences, the access-decision flow, ingestion, retrieval eligibility, model-gateway states and deployment. The component view in brief:
+
+```mermaid
+flowchart TB
+    U(["Customer, executive, manager"]) --> E["Edge: schema, size, rate limit, 60 s deadline"]
+    E --> G["Input guardrails: injection screen, action, legal and other-insurer intents"]
+    G --> Z["Authorisation object + owner-bound conversation state"]
+    Z --> R["Router: rules first, cheap model only if needed"]
+    R --> T["Capabilities in code: read-only SQL, calculator, retriever, garage status"]
+    T --> W["Writer: template or cheap model from verified facts"]
+    W --> V["Output guardrails: citation, amount, scrubber"]
+    V --> U
+    T --- D[("Claims DB read-only, index, structured tables")]
+    W --- M["Model gateway: ledger, cache, cheap, strong, backup"]
+```
+
+**Final architectural takeaway**: trustworthy enterprise AI = right identity + right contract + right evidence + right numbers + right calculation + right explanation + right refusal. Each ingredient is mapped to a module in [architecture.md](./architecture.md) section 11. The model is never the security boundary, the calculator or the source of truth about a customer.
+
+## Guardrails
+
+Layered and **fail closed** (a check that cannot run ends the request with a safe reply, never an unchecked draft). The table is in [security-and-guardrails.md](./security-and-guardrails.md) section 4:
+
+| Layer | Guardrails |
+|---|---|
+| Edge | Schema and size limit, known role, per-caller rate limit, 60-second deadline |
+| Input | Injection screen, approve-or-change, legal-advice and other-insurer screens |
+| Identity | Authorisation object before any tool; object-level ownership check |
+| Retrieval | Eligibility filter before ranking (status, as-of date, wording version, role, subject visibility); authority order; cross-references |
+| Tool | Read-only connection; whitelisted parameterised statements; untrusted free text quoted |
+| Generation | Fixed prompts; at most two calls; structured output |
+| Validation | Amounts equal computed values; every source was used; scrubber for phone, email, Aadhaar, secrets, restricted content |
+| Operations | US$5 daily ledger with the clarified behavior at the cap, scoped cache, model fallback, redacted logs |
+
 ## Project Structure
 
 ### Documentation (this feature)
@@ -70,6 +134,8 @@ specs/001-lanesure-claims-assistant/
 ├── plan.md              # this file
 ├── research.md          # Phase 0: decisions, rationale, alternatives, open checks
 ├── data-model.md        # Phase 1: entities, metadata schema, state, ledger, log record
+├── architecture.md      # diagrams: context, components, sequences, access flow, ingestion, deployment
+├── security-and-guardrails.md  # roles, isolation measures, threat model, guardrails, test map
 ├── quickstart.md        # Phase 1: run and validate end to end
 ├── contracts/
 │   ├── ask-api.openapi.yaml   # the public HTTP contract

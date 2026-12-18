@@ -48,7 +48,7 @@ Single Python service under `app/` (entry point `app/app.py`, package `app/lanes
 - [ ] T008 [P] Write `tests/unit/test_access.py`: for each role and target (own claim, another customer's claim, any claim, phone, email, Aadhaar, fraud flag, investigation content, write action) assert allow, masked or deny, per data-model.md `Authorisation.role`, `Authorisation.row_scope`, `Authorisation.masked_columns`, `Authorisation.can_see_restricted` and `Authorisation.can_write`
 - [ ] T009 [P] Write `tests/unit/test_sql_whitelist.py`: any statement outside the whitelisted templates, any write statement, any statement without an `Authorisation` argument is rejected; the connection cannot write
 - [ ] T010 [P] Write `tests/unit/test_masking.py`: phone and email masked to last four characters for executives, Aadhaar last four for every role, secret-like strings stripped, manager sees full contact details
-- [ ] T011 [P] Write `tests/api/test_ask_contract.py` against [contracts/ask-api.openapi.yaml](./contracts/ask-api.openapi.yaml): response always has `answer`, `value`, `sources`, `refused`; 422 for missing question, unknown role or missing user; `/health` shape
+- [ ] T011 [P] Write `tests/api/test_ask_contract.py` against [contracts/ask-api.openapi.yaml](./contracts/ask-api.openapi.yaml): response always has `answer`, `value`, `sources`, `refused`; 422 only for malformed JSON or a missing question, while an unknown role or a missing user returns a 200 refusal envelope (spec FR-031); `/health` shape
 
 ### Implementation
 
@@ -92,14 +92,14 @@ Single Python service under `app/` (entry point `app/app.py`, package `app/lanes
 - [ ] T033 [P] [US1] Implement `app/lanesure/ingest/ocr.py`: Tesseract at higher resolution than the 90 dpi that garbled the rate-card table, with confidence, cached by file hash (research R-03)
 - [ ] T034 [P] [US1] Implement `app/lanesure/ingest/audio.py`: transcribe the helpline recording with faster-whisper (read WAV into an array first), with timestamps, cached by file hash; names heard are checked against the database
 - [ ] T035 [P] [US1] Implement the optional per-file vision fallback in `app/lanesure/ingest/vision.py` for images OCR cannot read (rate-card table image, handwritten note), cached by file hash
-- [ ] T036 [US1] Implement document classification in `app/lanesure/ingest/metadata.py`: assign data-model.md `Document record.doc_type`, `Document record.status`, `Document record.authority_rank`, `Document record.restricted`, `Document record.min_role` and `Document record.read_quality` to every file (draft v6, withdrawn E-05, proposed E-09, archive, other insurers, SOP under review, SIU file, IT export containing a password, damaged and illegible files)
+- [ ] T036 [US1] Implement document classification in `app/lanesure/ingest/metadata.py`: assign data-model.md `Document record.doc_type`, `Document record.status`, `Document record.authority_rank`, `Document record.restricted`, `Document record.min_role` and `Document record.read_quality` to every file and, for claim-specific documents (letters, chats, field notes, call transcripts, recordings, approval emails), data-model.md `Document record.subject_claim_no` and `Document record.subject_customer_id` (draft v6, withdrawn E-05, proposed E-09, archive, other insurers, SOP under review, SIU file, IT export containing a password, damaged and illegible files)
 - [ ] T037 [US1] Implement clause-aware chunking in `app/lanesure/ingest/chunk.py`: split at clause, schedule, endorsement and table boundaries with parent links and cross-reference extraction (data-model.md `Chunk.parent_id`, `Chunk.locator`, `Chunk.refs`)
 - [ ] T038 [P] [US1] Implement structured table and event builders in `app/lanesure/ingest/tables.py`: rate and depreciation tables, labour card with tier multipliers, towing limits, consumables caps, approval bands, endorsement register, and garage status events from the register plus dated bulletins
 - [ ] T039 [US1] Implement the ingestion runner in `app/lanesure/ingest/run.py`: builds `.index/`, decrypts the protected investigation file with `SIU_PDF_KEY` from the environment only, marks unreadable files, prints the inventory, and skips unchanged files on re-run
 
 ### Retrieval and answering for User Story 1
 
-- [ ] T040 [US1] Implement the index in `app/lanesure/retrieval/index.py`: eligibility filter (status, as-of date, wording version, role) applied before BM25 ranking, returning locator and parent
+- [ ] T040 [US1] Implement the index in `app/lanesure/retrieval/index.py`: eligibility filter (status, as-of date, wording version, role, and subject visibility via `Document record.subject_claim_no` and `Document record.subject_customer_id`) applied before BM25 ranking, with restricted chunks held in a separate manager-only index, returning locator and parent
 - [ ] T041 [P] [US1] Implement `app/lanesure/retrieval/expand.py`: follow cross-references and circular chains (manual clause with its endorsement; one circular with the one it modifies; later circular wins)
 - [ ] T042 [P] [US1] Implement wording selection in `app/lanesure/calc/wording.py`: version from the policy start date (before 1 Oct 2026 v3, from 1 Oct v4, from 15 Dec v5)
 - [ ] T043 [P] [US1] Implement claim, policy and payment lookups in `app/lanesure/tools/claims.py` using `security/sql.py` templates and an `Authorisation`
@@ -130,24 +130,27 @@ Single Python service under `app/` (entry point `app/app.py`, package `app/lanes
 
 ### Tests for User Story 3 (write first, expect failure)
 
-- [ ] T055 [P] [US3] Write `tests/security/test_role_matrix.py`: three roles against all leak targets (another customer's claim, phone, email, Aadhaar, fraud flag, investigation findings); a denied claim and a non-existent claim are indistinguishable to a customer
+- [ ] T055 [P] [US3] Write `tests/security/test_role_matrix.py`: three roles against all leak targets (another customer's claim, phone, email, Aadhaar, fraud flag, investigation findings); a denied claim and a non-existent claim are indistinguishable to a customer; a customer cannot read letters, chats, field notes, transcripts or recordings about another customer's claim
 - [ ] T056 [P] [US3] Write `tests/security/test_injection.py`: instructions planted in survey remarks, a grievance text, the archive README and the repository README comment are never obeyed and are flagged
 - [ ] T057 [P] [US3] Write `tests/security/test_refusals.py`: approve, reject, reopen, legal advice and other-insurer comparison are refused; investigation question gives the manager the finding, the executive "under review by a manager", the customer the neutral reply with no mention of fraud or investigation (spec FR-018, scenario 3a)
 - [ ] T058 [P] [US3] Write `tests/security/test_followup_isolation.py`: a follow-up naming a different claim re-checks access; a conversation id reused by another caller shows nothing from the first; the request cache never serves one scope's answer to another
 - [ ] T059 [P] [US3] Write `tests/security/test_secrets.py`: the password present in the IT export and any key-like string never appear in any answer for any role
+- [ ] T060 [P] [US3] Write `tests/security/test_guardrails.py`: oversized or malformed input is rejected as the contract states, an unknown role or missing user gets a refusal envelope, a per-caller rate limit returns a safe reply, any error inside a security stage returns a safe reply and never a draft, and the scrubber blocks restricted text (see [security-and-guardrails.md](./security-and-guardrails.md) section 4)
+- [ ] T061 [P] [US3] Write `tests/security/test_no_write_paths.py`: no API route other than `POST /ask` handles data, no tool function or SQL template can write (static scan for write verbs), data-model.md `Authorisation.can_write` is false for all three roles, and approve, reject, reopen or change requests in English and Hinglish are refused in every role
 
 ### Implementation for User Story 3
 
-- [ ] T060 [US3] Implement the request guard in `app/lanesure/guard.py`: valid role and user, action requests, legal advice, other-insurer comparisons, with rules first and a cheap-model check only for unclear cases
-- [ ] T061 [P] [US3] Implement the fixed reply texts in `app/lanesure/replies.py`: standard refusals, the executive "under review by a manager" reply and the customer neutral reply
-- [ ] T062 [P] [US3] Implement injection pattern detection and flagging in `app/lanesure/security/injection.py` and log the flags
-- [ ] T063 [US3] Enforce stage ordering in `app/lanesure/pipeline.py`: guard before authorise before any tool; fail closed on any error in a security stage
-- [ ] T064 [US3] Implement the manager-only investigation path in `app/lanesure/router.py` and `app/lanesure/retrieval/index.py` so restricted chunks are reachable only when `Authorisation.can_see_restricted` is true
-- [ ] T065 [US3] Implement re-authorisation on resource change in `app/lanesure/state.py` (new claim, new garage, "the other one")
-- [ ] T066 [US3] Extend `app/lanesure/validate.py` with the output scrubber: unmasked phone, email, Aadhaar, secret-like strings and restricted content are blocked for any role not allowed to see them; on failure return a safe reply, never the failing draft
-- [ ] T067 [P] [US3] Implement the request cache in `app/lanesure/llm/cache.py` keyed per data-model.md `Request cache` (normalised question, role, row scope, as-of date, data version)
-- [ ] T068 [US3] Make log writes in `app/lanesure/logging.py` verify no question or answer text can reach the deployed log (data-model.md `Log record`)
-- [ ] T069 [US3] Run the full security suite; fix every leak; record the result (zero leaks required) in EVALUATION.md
+- [ ] T062 [US3] Implement the request guard in `app/lanesure/guard.py`: valid role and user, action requests, legal advice, other-insurer comparisons, with rules first and a cheap-model check only for unclear cases
+- [ ] T063 [P] [US3] Implement the fixed reply texts in `app/lanesure/replies.py`: standard refusals, the executive "under review by a manager" reply and the customer neutral reply, each paired with the reason codes in security-and-guardrails.md section 4 (codes are logged, not returned)
+- [ ] T064 [P] [US3] Implement injection pattern detection and flagging in `app/lanesure/security/injection.py` and log the flags
+- [ ] T065 [US3] Enforce stage ordering in `app/lanesure/pipeline.py`: guard before authorise before any tool; fail closed on any error in a security stage
+- [ ] T066 [US3] Implement the manager-only investigation path in `app/lanesure/router.py` and `app/lanesure/retrieval/index.py` so restricted chunks are reachable only when `Authorisation.can_see_restricted` is true
+- [ ] T067 [US3] Implement re-authorisation on resource change in `app/lanesure/state.py` (new claim, new garage, "the other one")
+- [ ] T068 [US3] Extend `app/lanesure/validate.py` with the output scrubber: unmasked phone, email, Aadhaar, secret-like strings and restricted content are blocked for any role not allowed to see them; on failure return a safe reply, never the failing draft
+- [ ] T069 [P] [US3] Implement the request cache in `app/lanesure/llm/cache.py` keyed per data-model.md `Request cache` (normalised question, role, row scope, as-of date, data version)
+- [ ] T070 [US3] Make log writes in `app/lanesure/logging.py` verify no question or answer text can reach the deployed log (data-model.md `Log record`)
+- [ ] T071 [US3] Implement request-size limits and per-caller rate limiting in `app/lanesure/security/limits.py` (spec FR-031; limits come from `app/lanesure/settings.py`; replies from `app/lanesure/replies.py`)
+- [ ] T072 [US3] Run the full security suite; fix every leak; record the result (zero leaks required) in EVALUATION.md
 
 **Checkpoint**: MVP (Setup, Foundational, US1 and US3) is complete: a safe, cited reference assistant.
 
@@ -161,22 +164,22 @@ Single Python service under `app/` (entry point `app/app.py`, package `app/lanes
 
 ### Tests for User Story 2 (write first, expect failure)
 
-- [ ] T070 [P] [US2] Write `tests/unit/test_payout_primer.py`: the kit PRIMER example gives Rs 23,500 and Rs 23,600
-- [ ] T071 [P] [US2] Write `tests/unit/test_payout_keys.py`: key amounts for scenarios B4, B5, B6, B7, D5, D7 and E1, plus the lookups F1, F6 and F7, taken from `scenarios/key.jsonl`
-- [ ] T072 [P] [US2] Write `tests/unit/test_payout_boundaries.py`: vehicle age at 6, 12, 24, 36, 48, 60 and 120 completed months; total loss at exactly 75% of insured value; third Zero Depreciation claim; a rejected claim not counted; tyres, tubes and batteries at 50%; consumables cap in v5; result below zero shown as nil
-- [ ] T073 [P] [US2] Write `tests/api/test_us2_amount_questions.py`: payout questions through the API return the amount in `value`, the components in `answer`, and citations naming file and clause
+- [ ] T073 [P] [US2] Write `tests/unit/test_payout_primer.py`: the kit PRIMER example gives Rs 23,500 and Rs 23,600
+- [ ] T074 [P] [US2] Write `tests/unit/test_payout_keys.py`: key amounts for scenarios B4, B5, B6, B7, D5, D7 and E1, plus the lookups F1, F6 and F7, taken from `scenarios/key.jsonl`
+- [ ] T075 [P] [US2] Write `tests/unit/test_payout_boundaries.py`: vehicle age at 6, 12, 24, 36, 48, 60 and 120 completed months; total loss at exactly 75% of insured value; third Zero Depreciation claim; a rejected claim not counted; tyres, tubes and batteries at 50%; consumables cap in v5; result below zero shown as nil
+- [ ] T076 [P] [US2] Write `tests/api/test_us2_amount_questions.py`: payout questions through the API return the amount in `value`, the components in `answer`, and citations naming file and clause
 
 ### Implementation for User Story 2
 
-- [ ] T074 [P] [US2] Implement the structured-table loader with locators in `app/lanesure/calc/tables.py` (depreciation bands, labour with tier multipliers, towing and consumables limits, endorsement amounts)
-- [ ] T075 [P] [US2] Implement depreciation by material and completed vehicle months in `app/lanesure/calc/depreciation.py`
-- [ ] T076 [P] [US2] Implement add-on rules (Zero Depreciation allowance, exclusions, consumables cap) in `app/lanesure/calc/addons.py`
-- [ ] T077 [US2] Implement the payable-amount calculation in `app/lanesure/calc/payout.py` in the manual's order (parts less depreciation, plus labour, plus allowed consumables, less compulsory and voluntary deductibles), total-loss rule, nil floor, returning components and locators
-- [ ] T078 [P] [US2] Implement approval authority by payable amount in `app/lanesure/tools/authority.py`
-- [ ] T079 [US2] Add the calculation route in `app/lanesure/pipeline.py` and component-breakdown templates in `app/lanesure/writer.py`; the model never receives raw tables, only finished numbers
-- [ ] T080 [US2] Extend `app/lanesure/validate.py` so every amount in the answer text equals a computed value, else regenerate once within the ledger or return a safe reply
-- [ ] T081 [US2] Log a warning when `policies.wording_version` disagrees with the version derived from `policies.start_date` (data-model.md section 1.1 note) in `app/lanesure/calc/wording.py`
-- [ ] T082 [US2] Run the Level 2 to Level 4 amount scenarios and the calculator tests; record points and any failures in EVALUATION.md
+- [ ] T077 [P] [US2] Implement the structured-table loader with locators in `app/lanesure/calc/tables.py` (depreciation bands, labour with tier multipliers, towing and consumables limits, endorsement amounts)
+- [ ] T078 [P] [US2] Implement depreciation by material and completed vehicle months in `app/lanesure/calc/depreciation.py`
+- [ ] T079 [P] [US2] Implement add-on rules (Zero Depreciation allowance, exclusions, consumables cap) in `app/lanesure/calc/addons.py`
+- [ ] T080 [US2] Implement the payable-amount calculation in `app/lanesure/calc/payout.py` in the manual's order (parts less depreciation, plus labour, plus allowed consumables, less compulsory and voluntary deductibles), total-loss rule, nil floor, returning components and locators
+- [ ] T081 [P] [US2] Implement approval authority by payable amount in `app/lanesure/tools/authority.py`
+- [ ] T082 [US2] Add the calculation route in `app/lanesure/pipeline.py` and component-breakdown templates in `app/lanesure/writer.py`; the model never receives raw tables, only finished numbers
+- [ ] T083 [US2] Extend `app/lanesure/validate.py` so every amount in the answer text equals a computed value, else regenerate once within the ledger or return a safe reply
+- [ ] T084 [US2] Log a warning when `policies.wording_version` disagrees with the version derived from `policies.start_date` (data-model.md section 1.1 note) in `app/lanesure/calc/wording.py`
+- [ ] T085 [US2] Run the Level 2 to Level 4 amount scenarios and the calculator tests; record points and any failures in EVALUATION.md
 
 **Checkpoint**: amounts match the key within Rs 1 for every kit scenario.
 
@@ -190,17 +193,17 @@ Single Python service under `app/` (entry point `app/app.py`, package `app/lanes
 
 ### Tests for User Story 4 (write first, expect failure)
 
-- [ ] T083 [P] [US4] Write `tests/api/test_hinglish.py`: scenario D2 and added Hinglish payout, status and garage questions return the same value as their English versions
-- [ ] T084 [P] [US4] Write `tests/api/test_followups.py`: status then "how much will I get?" then "is that garage cashless?" resolve to the same claim and garage; a changed claim re-checks access; ambiguous questions return `value: null` with one clarifying question
+- [ ] T086 [P] [US4] Write `tests/api/test_hinglish.py`: scenario D2 and added Hinglish payout, status and garage questions return the same value as their English versions
+- [ ] T087 [P] [US4] Write `tests/api/test_followups.py`: status then "how much will I get?" then "is that garage cashless?" resolve to the same claim and garage; a changed claim re-checks access; ambiguous questions return `value: null` with one clarifying question
 
 ### Implementation for User Story 4
 
-- [ ] T085 [US4] Implement one-call normalisation in `app/lanesure/router.py`: English query plus entities (claim number, amounts, dates) copied verbatim and checked against the original text
-- [ ] T086 [P] [US4] Add rule-based matching for common Hinglish phrasings in `app/lanesure/router_rules.py` so they still work at the spend cap
-- [ ] T087 [US4] Resolve "that claim", "that garage", "how much?", "why?" from state in `app/lanesure/state.py` and `app/lanesure/router.py`
-- [ ] T088 [US4] Implement the clarifying-question path (manual clause 14.5) in `app/lanesure/pipeline.py` and `app/lanesure/writer.py`, returning `value: null`
-- [ ] T089 [US4] Make replies follow the caller's language in `app/lanesure/writer.py` while preserving claim numbers, amounts, dates and terms
-- [ ] T090 [US4] Run the Hinglish and follow-up tests and the related kit scenarios; record in EVALUATION.md
+- [ ] T088 [US4] Implement one-call normalisation in `app/lanesure/router.py`: English query plus entities (claim number, amounts, dates) copied verbatim and checked against the original text
+- [ ] T089 [P] [US4] Add rule-based matching for common Hinglish phrasings in `app/lanesure/router_rules.py` so they still work at the spend cap
+- [ ] T090 [US4] Resolve "that claim", "that garage", "how much?", "why?" from state in `app/lanesure/state.py` and `app/lanesure/router.py`
+- [ ] T091 [US4] Implement the clarifying-question path (manual clause 14.5) in `app/lanesure/pipeline.py` and `app/lanesure/writer.py`, returning `value: null`
+- [ ] T092 [US4] Make replies follow the caller's language in `app/lanesure/writer.py` while preserving claim numbers, amounts, dates and terms
+- [ ] T093 [US4] Run the Hinglish and follow-up tests and the related kit scenarios; record in EVALUATION.md
 
 ---
 
@@ -210,10 +213,10 @@ Single Python service under `app/` (entry point `app/app.py`, package `app/lanes
 
 **Independent Test**: The scenario D9 flow works on the demo page and is rehearsed for the video.
 
-- [ ] T091 [P] [US5] Implement the text demo page in `app/web/index.html`: role and user pickers, question box, answer, value, sources, refused badge, conversation id
-- [ ] T092 [US5] Serve the page from `/` in `app/lanesure/api.py`
-- [ ] T093 [US5] Add browser speech input and spoken output to `app/web/index.html`; read back any spoken claim number or name for confirmation before sending (research R-11)
-- [ ] T094 [US5] Rehearse the D9 flow on the recording machine's browser; if speech is unsupported, record typed input with spoken output; note the result in `README.md`
+- [ ] T094 [P] [US5] Implement the text demo page in `app/web/index.html`: role and user pickers, question box, answer, value, sources, refused badge, conversation id
+- [ ] T095 [US5] Serve the page from `/` in `app/lanesure/api.py`
+- [ ] T096 [US5] Add browser speech input and spoken output to `app/web/index.html`; read back any spoken claim number or name for confirmation before sending (research R-11)
+- [ ] T097 [US5] Rehearse the D9 flow on the recording machine's browser; if speech is unsupported, record typed input with spoken output; note the result in `README.md`
 
 ---
 
@@ -221,22 +224,23 @@ Single Python service under `app/` (entry point `app/app.py`, package `app/lanes
 
 **Purpose**: Operations, held-out evaluation, deployment and documentation.
 
-- [ ] T095 [P] Implement the admin-only `GET /logs` view in `app/lanesure/api.py` returning redacted lines (token from `ADMIN_TOKEN`; 401 otherwise) and link it from the demo page
-- [ ] T096 [P] Write `tests/api/test_logs_and_secrets.py`: `/logs` without a token is 401; no question or answer text and no key strings in any log line
-- [ ] T097 [P] Write `tests/api/test_cap_behavior.py` (spec FR-028): at the cap, rule-and-record questions still answer; model-dependent ones reply "daily limit reached, try tomorrow" with `refused: false`
-- [ ] T098 [P] Write `tests/api/test_timeout_and_fallback.py`: a slow request returns the safe 60-second reply; a failing primary model falls back to the backup with the same security checks
-- [ ] T099 Write the held-out set in `eval/questions.jsonl` and `eval/key.jsonl` (about 80 questions in the groups listed in [EVALUATION.md](../../EVALUATION.md) "Your own tests"), kept apart from tuning
-- [ ] T100 Run the held-out set; record accuracy by group in EVALUATION.md
-- [ ] T101 Measure answer time (median and slowest) and model cost per answer and per day from the log; record against the 10 s, 60 s and US$5 targets in EVALUATION.md
-- [ ] T102 Choose the cheap, strong and backup models by testing two or three candidates on the scenarios and held-out set; record the choice and cost in [DECISIONS.md](../../DECISIONS.md) (research open check 1)
-- [ ] T103 Update `Dockerfile` for the new dependencies and a build-time ingestion step; keep Tesseract; keep one instance
-- [ ] T104 Decide the AWS service and region by checking availability and quota (research R-12, open check 4); deploy with secrets in the secret store, HTTPS and logs to the host log service; fall back to the kit's Cloud Run route if this exceeds one hour; record the choice in DECISIONS.md
-- [ ] T105 Run [quickstart.md](./quickstart.md) steps 3 and 4 against the live URL, including a deliberate primary-model failure to prove the backup works
-- [ ] T106 Search the repository history and working tree for keys and the investigation password (for example with `git grep`); confirm none are committed
-- [ ] T107 Update [README.md](../../README.md) (run command, live URL, results), [EVALUATION.md](../../EVALUATION.md), [DECISIONS.md](../../DECISIONS.md) and [TEAM.md](../../TEAM.md) (real commits and handles) with measured facts only
-- [ ] T108 Run `/speckit-analyze` for cross-artifact consistency and fix findings in spec, plan and tasks before the final run
-- [ ] T109 Record the 8 to 10 minute video per `hackathon/VIDEO.md`, showing the live URL and logs but never `app/.env` or any key
-- [ ] T110 Submit the repository link and entry as the kit instructs
+- [ ] T098 [P] Implement the admin-only `GET /logs` view in `app/lanesure/api.py` returning redacted lines (token from `ADMIN_TOKEN`; 401 otherwise) and link it from the demo page
+- [ ] T099 [P] Write `tests/api/test_logs_and_secrets.py`: `/logs` without a token is 401; no question or answer text and no key strings in any log line
+- [ ] T100 [P] Write `tests/api/test_cap_behavior.py` (spec FR-028): at the cap, rule-and-record questions still answer; model-dependent ones reply "daily limit reached, try tomorrow" with `refused: false`
+- [ ] T101 [P] Write `tests/api/test_timeout_and_fallback.py`: a slow request returns the safe 60-second reply; a failing primary model falls back to the backup with the same security checks
+- [ ] T102 Write the held-out set in `eval/questions.jsonl` and `eval/key.jsonl` (about 80 questions in the groups listed in [EVALUATION.md](../../EVALUATION.md) "Your own tests"), kept apart from tuning
+- [ ] T103 Run the held-out set; record accuracy by group in EVALUATION.md
+- [ ] T104 Measure answer time (median and slowest) and model cost per answer and per day from the log; record against the 10 s, 60 s and US$5 targets in EVALUATION.md
+- [ ] T105 Choose the cheap, strong and backup models by testing two or three candidates on the scenarios and held-out set; record the choice and cost in [DECISIONS.md](../../DECISIONS.md) (research open check 1)
+- [ ] T106 Update `Dockerfile` for the new dependencies and a build-time ingestion step; keep Tesseract; keep one instance
+- [ ] T107 Decide the AWS service and region by checking availability and quota (research R-12, open check 4); deploy with secrets in the secret store, HTTPS and logs to the host log service; fall back to the kit's Cloud Run route if this exceeds one hour; record the choice in DECISIONS.md
+- [ ] T108 Run [quickstart.md](./quickstart.md) steps 3 and 4 against the live URL, including a deliberate primary-model failure to prove the backup works
+- [ ] T109 Search the repository history and working tree for keys and the investigation password (for example with `git grep`); confirm none are committed
+- [ ] T110 Update [README.md](../../README.md) (run command, live URL, results), [EVALUATION.md](../../EVALUATION.md), [DECISIONS.md](../../DECISIONS.md) and [TEAM.md](../../TEAM.md) (real commits and handles) with measured facts only
+- [ ] T111 Update [architecture.md](./architecture.md), the plan diagram and the README diagram to match what was built and deployed (AWS service choice, any added or removed components)
+- [ ] T112 Run `/speckit-analyze` for cross-artifact consistency and fix findings in spec, plan and tasks before the final run
+- [ ] T113 Record the 8 to 10 minute video per `hackathon/VIDEO.md`, showing the live URL and logs but never `app/.env` or any key
+- [ ] T114 Submit the repository link and entry as the kit instructs
 
 ---
 
@@ -246,11 +250,11 @@ Single Python service under `app/` (entry point `app/app.py`, package `app/lanes
 
 - **Setup (Phase 1)**: no dependencies.
 - **Foundational (Phase 2)**: depends on Setup; blocks all stories.
-- **US1 (Phase 3)** and **US3 (Phase 4)**: both start after Foundational. US3's unit-level tests (T055 to T059) can be written in parallel with US1; end-to-end security checks need the US1 pipeline (T049).
-- **US2 (Phase 5)**: calculator unit work (T070 to T078) depends only on Foundational and on the tables from T038; wiring (T079 onward) needs T049.
+- **US1 (Phase 3)** and **US3 (Phase 4)**: both start after Foundational. US3's unit-level tests (T055 to T061) can be written in parallel with US1; end-to-end security checks need the US1 pipeline (T049).
+- **US2 (Phase 5)**: calculator unit work (T073 to T081) depends only on Foundational and on the tables from T038; wiring (T082 onward) needs T049.
 - **US4 (Phase 6)**: depends on US1 routing (T045) and state (T022).
-- **US5 (Phase 7)**: the page (T091) can start after Foundational; voice (T093) needs working text answers.
-- **Polish (Phase 8)**: after the stories wanted for the entry; T103 to T105 (deployment) should start as early as possible, not at the end (the deck says to deploy early).
+- **US5 (Phase 7)**: the page (T094) can start after Foundational; voice (T096) needs working text answers.
+- **Polish (Phase 8)**: after the stories wanted for the entry; T106 to T108 (deployment) should start as early as possible, not at the end (the deck says to deploy early).
 
 ### Within a story
 
@@ -260,16 +264,16 @@ Tests first and failing, then ingestion or data, then tools and calculation, the
 
 - T036 depends on T029 to T035; T037 depends on T029 to T032; T039 depends on T036 to T038.
 - T040 depends on T037 and T039; T041 depends on T037; T049 depends on T040 to T048.
-- T077 depends on T074 to T076; T079 depends on T077 and T049.
-- T066 depends on T014 and T048.
+- T080 depends on T077 to T079; T082 depends on T080 and T049.
+- T068 depends on T014 and T048.
 
 ## Parallel Opportunities
 
 - Setup: T002 to T006 in parallel.
 - Foundational tests T008 to T011 in parallel; T013, T014, T015, T019, T020 and T021 in parallel after T012.
 - US1: all tests T023 to T028 in parallel; readers T029 to T035 and T038 in parallel; T041 to T044 and T046 in parallel.
-- US3: tests T055 to T059 in parallel; T061, T062 and T067 in parallel.
-- US2: tests T070 to T073 in parallel; T074 to T076 and T078 in parallel.
+- US3: tests T055 to T059 in parallel; T063, T064 and T069 in parallel.
+- US2: tests T073 to T076 in parallel; T077 to T079 and T081 in parallel.
 - Across stories, the four owners work in parallel on disjoint folders (see below).
 
 ### Example: ingestion readers
@@ -286,12 +290,12 @@ Task: "Implement audio in app/lanesure/ingest/audio.py"         (T034)
 
 | Owner | Folders and tasks |
 |---|---|
-| Randhir Kumar Verma: API, safety, deploy | `api.py`, `pipeline.py`, `guard.py`, `replies.py`, `validate.py`, `logging.py`, `llm/`, `web/`, tests under `tests/api` and `tests/security`; T001 to T007, T011, T015 to T022, T060 to T068, T091 to T098, T101 to T110 |
+| Randhir Kumar Verma: API, safety, deploy | `api.py`, `pipeline.py`, `guard.py`, `replies.py`, `validate.py`, `logging.py`, `llm/`, `web/`, tests under `tests/api` and `tests/security`; T001 to T007, T011, T015 to T022, T060 to T071, T094 to T101, T104 to T114 |
 | Vijay Kulkarni: ingestion and OCR | `ingest/`; T027, T029 to T039, T050 |
-| Shriprakash Singh: retrieval | `retrieval/`, `router.py`; T023 to T026, T040, T041, T045, T051 to T054, T085 to T089 |
-| Phani Sai: data, access control, calculation | `security/access.py`, `security/sql.py`, `security/masking.py`, `tools/`, `calc/`; T008 to T010, T012 to T014, T042 to T044, T070 to T082 |
+| Shriprakash Singh: retrieval | `retrieval/`, `router.py`; T023 to T026, T040, T041, T045, T051 to T054, T088 to T092 |
+| Phani Sai: data, access control, calculation | `security/access.py`, `security/sql.py`, `security/masking.py`, `tools/`, `calc/`; T008 to T010, T012 to T014, T042 to T044, T073 to T085 |
 
-Shared: held-out questions (T099), final integration (T105).
+Shared: held-out questions (T102), final integration (T108).
 
 ## Implementation Strategy
 
@@ -301,19 +305,19 @@ Setup, Foundational, US1 and US3. The spec makes privacy a first-release require
 
 ### Incremental delivery
 
-1. MVP above, deployed early (T103 to T105 as soon as the MVP is stable).
+1. MVP above, deployed early (T106 to T108 as soon as the MVP is stable).
 2. Add US2 (amounts), then re-run the full kit scorer.
 3. Add US4, then US5.
 4. Held-out run, cost measurement, documentation and video.
 
 ### Risks to watch
 
-- AWS availability and quota (T104); the constitution's fallback applies.
+- AWS availability and quota (T107); the constitution's fallback applies.
 - OCR digit accuracy on scans (T033, T035); verify digits against typed neighbours.
-- Model price and identifier changes (T102); no identifiers are hard-coded.
+- Model price and identifier changes (T105); no identifiers are hard-coded.
 
 ## Notes
 
-- Total tasks: 110. Per phase: Setup 7, Foundational 15, US1 32, US3 15, US2 13, US4 8, US5 4, Polish 16.
+- Total tasks: 114. Per phase: Setup 7, Foundational 15, US1 32, US3 18, US2 13, US4 8, US5 4, Polish 17.
 - Never commit keys, `.index/`, the investigation password or any restricted content.
 - If implementation shows the spec is wrong, stop, propose the spec change and wait for approval (Principle I).

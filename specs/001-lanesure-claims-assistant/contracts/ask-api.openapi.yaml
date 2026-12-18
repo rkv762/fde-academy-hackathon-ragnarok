@@ -29,7 +29,9 @@ paths:
               schema:
                 $ref: '#/components/schemas/AskResponse'
         '422':
-          description: Malformed request (missing question, unknown role, missing user).
+          description: >
+            Malformed JSON or a missing question field. An unrecognised role or a missing user is NOT a 422:
+            it returns 200 with a refusal envelope (spec FR-031).
   /health:
     get:
       summary: Liveness check (no data, no model call)

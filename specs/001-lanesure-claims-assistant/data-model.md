@@ -39,6 +39,7 @@ Raw files only; the assistant never edits them. The `_archive` folder, drafts, t
 | `authority_rank` | 1 wording, 2 circular, 3 manual or SOP, 4 bulletin, 5 FAQ or brochure | lower number wins on conflict; later circular beats earlier |
 | `restricted` and `min_role` | Visibility | restricted documents need `claims_manager` |
 | `read_quality` | `native`, `ocr` (with confidence), `vision`, `speech` (with confidence), `failed` | `failed` documents answer "cannot read" |
+| `subject_claim_no`, `subject_customer_id` | The claim and customer a document is about, for claim-specific documents (letters, chats, field notes, call transcripts, recordings, approval emails); empty for general documents | nullable; a customer may see a chunk only if its subject is empty or is their own claim or customer id |
 
 ### 2.2 Chunk
 
@@ -49,7 +50,7 @@ Raw files only; the assistant never edits them. The `_archive` folder, drafts, t
 | `locator` | The citation string the answer will show: clause number, schedule, endorsement id, sheet and cell range, page, or time range |
 | `text` | The clause text (never summarised) |
 | `refs` | Cross-references found in the text (for example "see endorsement E-07", "as modified by circular 2026/41") |
-| metadata copy | `doc_type`, `version`, `effective_*`, `status`, `authority_rank`, `restricted`, `min_role` copied from the document for filtering before ranking |
+| metadata copy | `doc_type`, `version`, `effective_*`, `status`, `authority_rank`, `restricted`, `min_role`, `subject_claim_no`, `subject_customer_id` copied from the document for filtering before ranking |
 
 State rule: a chunk is **eligible** for a question only if its status is `in_force` on the as-of date, the wording version matches the claim's policy (where the question is claim-specific), and the caller's role satisfies `min_role`.
 
