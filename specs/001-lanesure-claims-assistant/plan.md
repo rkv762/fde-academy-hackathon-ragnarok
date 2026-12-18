@@ -56,7 +56,7 @@ Retrieval is built **in measured stages** (Principle VI): BM25 plus metadata fil
 | III. Access control in the data layer, fail closed | Role filter before retrieval and SQL; masking; restricted index; scrubber; read-only DB | **Pass** | Authorisation object is built before any tool runs; SQL templates take it as a mandatory argument; restricted chunks are excluded by metadata filter for non-managers; final scrubber re-checks output. |
 | IV. Authoritative, current sources, clause-level citations | Metadata status filter, clause chunks, cross-reference following, citation check, `not_found` | **Pass** | Ingestion assigns type, version, dates, status, authority, restricted, min role; the retriever filters before ranking; the validator rejects any source not in the retrieved set. |
 | V. Retrieved text is untrusted | Instructions in data ignored; refusals as specified | **Pass** | Retrieved text is passed to the model as quoted data in a fixed slot; tools and permissions are chosen by code, never by retrieved text; injection patterns are logged. |
-| VI. Measured, not assumed | Figures only from real runs; staged retrieval changes; held-out set not used for tuning | **Pass** | Staged retrieval with per-stage recall; held-out set kept in a separate file never read by tuning scripts; all unmeasured numbers stay TBD. |
+| VI. Measured, not assumed | Figures only from real runs; staged retrieval changes; held-out set not used for tuning | **Pass** | Staged retrieval with per-stage recall; tuning and model selection use only the 45 kit scenarios and a separate dev split (`eval/dev.jsonl`); the held-out set is run once on a frozen configuration and replaced if it ever drives a change; all unmeasured numbers stay TBD. |
 | VII. Cheap, bounded, observable | Cheap-first chain, spend cap, cache, local OCR and speech, one log line per request | **Pass** | Budget guard, request cache, deterministic paths, local ingestion, structured redacted logs (see research R-06, R-07). |
 | VIII. Simplicity and scope discipline | Smallest thing that passes; no GraphRAG, fine-tuning, multi-agent | **Pass with tracked complexity** | One process, one endpoint, no vector database, no agent framework. Items that add weight are listed in Complexity Tracking and are conditional on measurement. |
 
@@ -196,7 +196,8 @@ tests/
 └── api/                      # contract tests against the running app
 
 eval/
-├── questions.jsonl           # held-out questions in the kit's format
+├── dev.jsonl                 # dev split for tuning and model choice (with dev_key.jsonl)
+├── questions.jsonl           # held-out questions in the kit's format (run once, frozen config)
 ├── key.jsonl
 └── retrieval_gold.jsonl
 ```
@@ -209,7 +210,7 @@ eval/
 
 | Item | Why needed | Simpler alternative and why it is kept as a fallback only |
 |---|---|---|
-| Local embeddings and reranker | Reworded and Hinglish questions miss exact keywords; the held-out set is reworded on purpose | BM25 plus metadata filters alone. It is built **first**; embeddings and reranker are added only if recall at 5 stays under the 90% target, one change at a time. |
+| Local embeddings and reranker | Reworded and Hinglish questions miss exact keywords; the dev and held-out sets are reworded on purpose | BM25 plus metadata filters alone. It is built **first**; embeddings and reranker are added only if recall at 5 stays under the 90% target, one change at a time. |
 | Audio transcription at ingestion | The helpline recording holds a scored fact (complaint date) | Skipping it would lose the scenario; done once, cached by file hash, local, no spend. |
 | Vision-model fallback for images | The rate-card table image and the handwritten note defeat plain OCR at low resolution | Higher-resolution OCR first; the vision call is made at ingestion only, once per file, and its output is cached. |
 | Two stores (read-only claims database and writable ledger file) | The spend cap must survive restarts | Keeping the ledger in memory would reset the cap on every restart; the ledger is a separate tiny file, never the claims data. |

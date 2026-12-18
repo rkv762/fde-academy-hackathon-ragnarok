@@ -42,7 +42,7 @@ Each entry: **Decision**, **Rationale**, **Alternatives considered**, and, where
 - **Daily cap (spec FR-028, clarified)**: US$5 per day, counted in the Asia/Kolkata calendar day. At the cap, every question that rules and records can answer still works; model-dependent questions receive "daily limit reached, try tomorrow", marked as not answered. As a second layer, create a dedicated OpenRouter key with its own credit limit if the dashboard allows one.
 - **Rationale**: Principle VII and the owner's instruction that token cost must stay low.
 - **Alternatives**: a single strong model for everything (rejected: cost); free-tier models only (rejected: the kit's free limits are too small for the scorer plus evals).
-- **Check before building (cannot be verified from the repository)**: current model identifiers and per-token prices on OpenRouter; pick the cheap and strong models by running the 45 scenarios and the held-out set against two or three candidates and recording accuracy and cost. All figures TBD.
+- **Check before building (cannot be verified from the repository)**: current model identifiers and per-token prices on OpenRouter; pick the cheap and strong models by running the 45 scenarios and the dev split (never the held-out set) against two or three candidates and recording accuracy and cost. All figures TBD.
 
 ## R-07. Observability and the log view
 
@@ -78,13 +78,13 @@ Each entry: **Decision**, **Rationale**, **Alternatives considered**, and, where
 
 ## R-12. Hosting on AWS and a fallback
 
-- **Decision**: package the kit `Dockerfile` (extended for dependencies and an ingestion step at build time) and run **one instance** on AWS with HTTPS, secrets in AWS Secrets Manager, and logs in CloudWatch. Pin the instance count to one so the spend ledger is consistent.
+- **Decision**: package the kit `Dockerfile` (extended for dependencies; public ingestion at image build; the one secret-dependent step, the protected investigation file, at container start from the secret store so the key never enters an image layer) and run **one instance** on AWS with HTTPS, secrets in AWS Secrets Manager, and logs in CloudWatch. Pin the instance count to one so the spend ledger is consistent.
 - **Check before building (cannot be verified here; the AWS tools in this session were unreachable without credentials)**: which AWS container service is open to the team's account and region tonight (candidates: a managed container web service such as App Runner or ECS Express Mode, or ECS on Fargate behind a load balancer), whether the account has quota and a billing method, and how long first deployment takes. If this costs more than an hour, use the kit's Cloud Run route (constitution fallback).
 - **Alternatives**: Lambda (rejected: model and index load time, 60-second limit pressure); a virtual machine (rejected: manual patching and HTTPS setup).
 
 ## R-13. Evaluation approach
 
-- **Decision**: four layers: (1) the kit scorer on the 45 scenarios; (2) held-out questions in `eval/` in the kit's format, kept out of tuning; (3) retrieval gold set with recall at 1 and 5 by source type, run per retrieval stage; (4) unit tests for the calculator and security tests under three roles with leak targets. Measured numbers go into EVALUATION.md and nowhere else first.
+- **Decision**: four layers: (1) the kit scorer on the 45 scenarios; (2) a dev split in `eval/` for tuning and model choice, and a separate held-out set, both in the kit's format, the held-out set run once on a frozen configuration and replaced if it ever drives a change; (3) retrieval gold set with recall at 1 and 5 by source type, run per retrieval stage; (4) unit tests for the calculator and security tests under three roles with leak targets. Measured numbers go into EVALUATION.md and nowhere else first.
 - **Rationale**: Principle VI; matches EVALUATION.md.
 
 ## Summary of open checks (all must be closed during the build, none can be decided here)

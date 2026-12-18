@@ -99,6 +99,7 @@ The details are in [EVALUATION.md](EVALUATION.md), the product brief in [PRD.md]
 | 2026-12-18 | Created the public repository `rkv762/fde-academy-hackathon-ragnarok` and pushed the first commit. Teammates still need to be added under Settings, Collaborators. |
 | 2026-12-18 | Created `specs/001-lanesure-claims-assistant/spec.md` (umbrella spec) and clarified three points: US$5 daily model-spend cap, behavior at the cap, and the neutral reply a customer gets about review details. PRD and design guide updated to match. |
 | 2026-12-19 | Plan extended with explicit roles and permissions (no role can approve or change anything), security measures (one user cannot see another's data), architecture diagrams with the engineering formula, and layered guardrails. Spec gained FR-031 and two security scenarios; tasks grew to 114. |
+| 2026-12-19 | Analysis fixes: separate dev split for tuning and model choice, held-out set run once on a frozen configuration; investigation-file key used only at container start, never in the image; field-level data-model citations in tasks. |
 | 2026-12-18 | Provisional work-area owners assigned in [TEAM.md](TEAM.md): Randhir (API, safety, deploy), Vijay (ingestion and OCR), Shriprakash (retrieval), Phani Sai (data, access control, calculation). Swap if skills differ. |
 | 2026-12-18 | Added the kickoff deck's nine traps and five judging angles, mapped to our controls ([docs/DESIGN_GUIDE.md](docs/DESIGN_GUIDE.md) section 7), and a cost-of-error table in [PRD.md](PRD.md). |
 

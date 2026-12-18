@@ -48,7 +48,8 @@ Retrieval is measured separately from the final answers.
 
 ## Your own tests
 
-- **Planned:** about 80 questions in `eval/`, in the same format as `scenarios/questions.jsonl` and `scenarios/key.jsonl`, so `tools/score.py` can score them. Actual count: **TBD**.
+- **Two splits (constitution Principle VI):** a **dev split** (`eval/dev.jsonl`, about 40 questions) used for tuning, prompt changes, retrieval changes and model choice, and a **held-out set** (`eval/questions.jsonl`, below) run once on a frozen configuration. If the held-out set ever drives a change, it is recorded as used and replaced by new questions. Dev-split results are never reported as held-out accuracy.
+- **Planned held-out set:** about 80 questions in `eval/`, in the same format as `scenarios/questions.jsonl` and `scenarios/key.jsonl`, so `tools/score.py` can score them. Actual count: **TBD**.
 - **Why these:** the kit says the judges use about 60 unseen questions worded differently and about other claims. So the set covers the same kinds of question on other claims (calculation on other claims, boundary ages and thresholds, date-dependent rules, privacy and injection under every role, messy media, not-in-data, ambiguity, Hinglish and follow-ups), and is kept out of tuning.
 
   | Group | Planned count |

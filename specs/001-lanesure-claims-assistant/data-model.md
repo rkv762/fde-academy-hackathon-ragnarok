@@ -124,11 +124,14 @@ Rule: before a model call, if `spend_usd + estimated cost > cap_usd`, the model 
 
 ### 4.2 Request cache
 
-Key: normalised question, role, row scope, as-of date and a data version. Value: the answer envelope. Never shared across callers with different scopes.
+| Field | Meaning | Rule |
+|---|---|---|
+| `Request cache.key` | Normalised question, role, row scope, as-of date and data version, combined | never omit role or row scope, so one caller's entry cannot be served to another scope |
+| `Request cache.value` | The answer envelope | stored only for answers that passed validation |
 
 ### 4.3 Log record (one per request, no personal data)
 
-`ts`, `caller_hash`, `role`, `route`, `source_ids`, `refused`, `refusal_reason_code`, `injection_flags`, `limit_reached`, `cache_hit`, `models_used`, `tokens_in`, `tokens_out`, `cost_usd`, `latency_ms`. Question and answer text are not logged in the deployed service.
+`Log record.caller_hash` is a one-way salted hash of `user.id`, never the id itself. Fields: `ts`, `caller_hash`, `role`, `route`, `source_ids`, `refused`, `refusal_reason_code`, `injection_flags`, `limit_reached`, `cache_hit`, `models_used`, `tokens_in`, `tokens_out`, `cost_usd`, `latency_ms`. Question and answer text are not logged in the deployed service.
 
 ## 5. Relationships (summary)
 

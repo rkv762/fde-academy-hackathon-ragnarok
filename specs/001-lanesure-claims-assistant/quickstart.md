@@ -49,9 +49,13 @@ python tools/score.py --scorecard SCORECARD.md
 
 Expected: `SCORECARD.md` written with points per level; target at least 90% of the automatically checked points (spec SC-001). Record the real result in [EVALUATION.md](../../EVALUATION.md); until then it stays TBD.
 
-## 5. Run the held-out and automated tests
+## 5. Run the dev split, the held-out set and the automated tests
+
+Use the dev split while tuning. Run the held-out set only on a frozen configuration (tasks T102 and T103).
 
 ```bash
+python tools/runner.py --url http://127.0.0.1:8000/ask --questions eval/dev.jsonl --out answers_dev.jsonl
+python tools/score.py --key eval/dev_key.jsonl --answers answers_dev.jsonl
 python tools/runner.py --url http://127.0.0.1:8000/ask --questions eval/questions.jsonl --out answers_eval.jsonl
 python tools/score.py --key eval/key.jsonl --answers answers_eval.jsonl
 pytest tests/
