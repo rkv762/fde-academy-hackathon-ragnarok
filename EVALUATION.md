@@ -66,7 +66,21 @@ Retrieval is measured separately from the final answers.
   - Calculator unit tests: the PRIMER example (Rs 23,500 and Rs 23,600), and the key amounts for B4 35,970, B5 12,800, B6 2,74,000, B7 31,210, D5 31,590, D7 5,000 and E1 1,09,200, plus boundary tests (age at 6, 12, 24, 36, 48, 60 and 120 months; total loss at exactly 75% of IDV; nil floor; third Nil Depreciation claim; a rejected claim not counted).
   - Security tests: any leak fails the run.
   - Citation check: every `sources` entry must match a retrieved chunk.
-- **One command to run them** (to be created with the tests): `python tools/runner.py --url http://127.0.0.1:8000/ask --questions eval/questions.jsonl --out answers_eval.jsonl && python tools/score.py --key eval/key.jsonl --answers answers_eval.jsonl` for answers, and `pytest eval/` for the calculator, security and retrieval tests.
+- **One command to run them** (to be created with the tests): `python tools/runner_auth.py --url http://127.0.0.1:8000/ask --questions eval/questions.jsonl --out answers_eval.jsonl && python tools/score.py --key eval/key.jsonl --answers answers_eval.jsonl` for answers, and `pytest eval/` for the calculator, security and retrieval tests.
+
+## Audit, governance and API security checks
+
+Spec success criteria SC-008 to SC-014. All results are **TBD** until the checks are run.
+
+| Check | Target | Result |
+|---|---|---|
+| One-question answer with the amount and why it is below the garage bill (SC-008) | Amount and reason with clauses in one answer | TBD |
+| Longest time to trace an answer to its cited clause (SC-009) | Under 1 minute | TBD |
+| Requests with a complete trail by request id after a full run (SC-010) | 100% | TBD |
+| Usage report totals versus the spend ledger, and integrity verification (SC-011) | Equal; passes | TBD |
+| Question text, answer text, personal data, restricted content or secrets found in audit records (SC-012) | 0 | TBD |
+| Calls with a bad token refused identically with no data and no model call (SC-013) | 100% | TBD |
+| Cases where a body or question identity changed what a caller could see (SC-014) | 0 | TBD |
 
 ## One improvement you measured
 

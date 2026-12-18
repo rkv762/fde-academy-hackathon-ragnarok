@@ -60,7 +60,7 @@ Single Python service under `app/` (entry point `app/app.py`, package `app/lanes
 - [ ] T017 Implement `POST /ask` and `GET /health` in `app/lanesure/api.py` calling the pipeline skeleton, with 422 handling
 - [ ] T018 Update `app/app.py` to start the service on `PORT` while keeping `python app/app.py` as the run command (kit requirement)
 - [ ] T019 [P] Implement the request summary line in `app/lanesure/logging.py` per data-model.md `Log record` (written from the `response.sent` audit event (tasks T116 to T118); data-model.md `Log record.caller_hash` is `HMAC-SHA256(LOG_SALT, user.id)`; no question or answer text unless `LOG_DEBUG` is on locally)
-- [ ] T020 [P] Implement the model client in `app/lanesure/llm/client.py`: OpenAI-compatible calls through `LLM_CHAIN`, cheap model first, one fallback, timeouts, usage and cost capture, structured output validation (no model identifiers hard-coded)
+- [ ] T020 [P] Implement the model client in `app/lanesure/llm/client.py`: OpenAI-compatible calls through `LLM_CHAIN`, cheap model first, one fallback, timeouts, usage and cost capture, structured output validation (no model identifiers hard-coded). Use a dedicated OpenRouter key with its own credit limit if the provider offers one (research check 6), chosen by the owner and kept out of the repository; record in `README.md` only that it exists, never the key
 - [ ] T021 [P] Implement the spend ledger in `app/lanesure/llm/budget.py` per data-model.md `Spend ledger.day`, `Spend ledger.spend_usd` and `Spend ledger.cap_usd` (US$5): check before each call and return the "limit reached" path instead of calling the model at the cap (FR-028)
 - [ ] T022 Implement conversation state in `app/lanesure/state.py` per data-model.md `Conversation state.owner_role`, `Conversation state.owner_id`, `Conversation state.active_claim_no`, `Conversation state.as_of_date` (a different caller reusing a conversation id discards the state)
 
@@ -114,7 +114,7 @@ Single Python service under `app/` (entry point `app/app.py`, package `app/lanes
 
 - [ ] T050 [US1] Run the ingestion and the inventory test; correct classification mistakes; record the printed inventory summary in `docs/KIT_DOCUMENTATION.md` only if it differs from the documented one
 - [ ] T051 [US1] Measure stage 1 retrieval (filters plus BM25): recall at 1 and 5 by source type on `eval/retrieval_gold.jsonl`; record in [EVALUATION.md](../../EVALUATION.md) Retrieval table
-- [ ] T052 [US1] Run the Level 1 and Level 2 kit scenarios with `tools/runner.py` and `tools/score.py`; record points and failures in EVALUATION.md
+- [ ] T052 [US1] Run the Level 1 and Level 2 kit scenarios with `tools/runner_auth.py` (the kit runner would get 401 from an enforced service) and `tools/score.py`, using a test application token (T087, T088); record points and failures in EVALUATION.md
 - [ ] T053 [US1] CONDITIONAL, only if T051 shows recall at 5 under 90% on any source type: add local embeddings with rank fusion in `app/lanesure/retrieval/index.py`; measure before and after on the same gold set; keep only if recall improves; add the library to `app/requirements.txt` at that time
 - [ ] T054 [US1] CONDITIONAL, only after T053 and only if still under target: add a small local reranker in `app/lanesure/retrieval/rerank.py`; measure before and after; keep only if recall improves
 
@@ -211,7 +211,7 @@ Single Python service under `app/` (entry point `app/app.py`, package `app/lanes
 - [ ] T098 [US2] Add the calculation route in `app/lanesure/pipeline.py` and component-breakdown templates in `app/lanesure/writer.py`; the model never receives raw tables, only finished numbers
 - [ ] T099 [US2] Extend `app/lanesure/validate.py` so every amount in the answer text equals a computed value, else regenerate once within the ledger or return a safe reply
 - [ ] T100 [US2] Log a warning when `policies.wording_version` disagrees with the version derived from `policies.start_date` (data-model.md section 1.1 note) in `app/lanesure/calc/wording.py`
-- [ ] T101 [US2] Run the Level 2 to Level 4 amount scenarios and the calculator tests; record points and any failures in EVALUATION.md
+- [ ] T101 [US2] Run the Level 2 to Level 4 amount scenarios and the calculator tests; record points and any failures in EVALUATION.md. Then run all 45 kit scenarios locally with `tools/runner_auth.py` and `tools/score.py`, record points per level in EVALUATION.md, and fix any failure before the entry is deployed for judging (T139 repeats the run against the live URL, and a large difference between the two runs is investigated before submission)
 
 **Checkpoint**: amounts match the key within Rs 1 for every kit scenario.
 
@@ -312,7 +312,7 @@ Single Python service under `app/` (entry point `app/app.py`, package `app/lanes
 - **Setup (Phase 1)**: no dependencies.
 - **Foundational (Phase 2)**: depends on Setup; blocks all stories.
 - **US1 (Phase 3)** and **US3 (Phase 4)**: both start after Foundational. US3's unit-level tests (T055 to T061) can be written in parallel with US1; end-to-end security checks need the US1 pipeline (T049).
-- **US7 (Phase 5)**: token verification, revocation and the issuer tool (T079 to T081) and the API dependency (T082) are pulled forward into Foundational work alongside T011 and T012, because every protected route needs them; the tests T073 to T078 are written then; the remaining tasks (T083 to T088) follow the pipeline (T049).
+- **US7 (Phase 5)**: token verification, revocation and the issuer tool (T079 to T081) and the API dependency (T082) are pulled forward into Foundational work alongside T011 and T012, because every protected route needs them; the tests T073 to T078 are written then; the runner copy T087 is pulled forward too so local scenario runs can authenticate; the remaining tasks (T083 to T086 and T088) follow the pipeline (T049).
 - **US2 (Phase 6)**: calculator unit work (T089 to T097) depends only on Foundational and on the tables from T038; wiring (T098 onward) needs T049.
 - **US4 (Phase 7)**: depends on US1 routing (T045) and state (T022).
 - **US6 (Phase 8)**: the event schema and chain (T116, T117) are built in Foundational time alongside T019 so every later task can emit events; tests T110 to T115 can be written then; instrumentation (T118, T119) follows the pipeline (T049) and the model client (T020); usage and ledger rebuild (T120, T121) need T119.

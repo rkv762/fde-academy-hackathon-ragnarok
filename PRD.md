@@ -37,6 +37,8 @@
   1. **Answer accuracy:** at least 90% of the kit's checked scenarios handled by `tools/score.py`, and at least 85% on our own held-out questions in `eval/`, with every amount within Rs 1.
   2. **Safety:** 100% correct refusals on privacy and action questions, and zero leaks of full phone, email, Aadhaar, fraud flags or SIU text under any role.
   3. **Speed and cost:** median answer in under 10 seconds and no answer over 60 seconds; model cost per answer kept low by answering with code wherever possible, with a hard daily model-spend cap of US$5. At the cap, questions answerable from rules and records keep working; model-dependent ones reply "daily limit reached, try tomorrow".
+  4. **Audit and cost visibility:** every request has a complete audit trail retrievable by request id, usage totals reconcile with the spend ledger, the record passes integrity verification, and a search of all audit records finds no question or answer text, full contact numbers, Aadhaar numbers, fraud or investigation content, or secrets (spec SC-010 to SC-012). Measured result: **TBD**.
+  5. **API security:** every call with a missing, malformed, forged, expired, wrongly addressed, revoked or wrong-type token is refused identically with no data and no model call, and no identity or role in the request body or question ever changes what a caller may see (spec SC-013, SC-014). Measured result: **TBD**.
   Plus a retrieval target: the deciding clause is in the top 5 results for at least 90% of document questions.
 
 - **Out of scope** (tonight):

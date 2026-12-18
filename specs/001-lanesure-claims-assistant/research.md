@@ -110,6 +110,6 @@ Each entry: **Decision**, **Rationale**, **Alternatives considered**, and, where
 | 3 | OCR resolution and vision fallback results on scans and the rate-card image | Ingestion and OCR | EVALUATION.md |
 | 4 | Which AWS service and region; time to first deploy | API, safety and deploy | DECISIONS.md |
 | 5 | Browser support for speech on the recording machine | API, safety and deploy | README |
-| 6 | Dedicated OpenRouter key with a credit limit, if offered | API, safety and deploy | README |
+| 6 | Dedicated OpenRouter key with a credit limit, if offered (task T020) | API, safety and deploy | README |
 | 7 | OpenRouter per-call token and cost fields; audit rebuild source after a redeploy; retention period; alert thresholds | API, safety and deploy | governance-and-audit.md, DECISIONS.md |
 | 8 | Can the organisers' scorer send a token or header? If not, use the narrow application-token option; signing key location; token lifetimes | API, safety and deploy | api-security.md, README |

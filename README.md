@@ -60,7 +60,7 @@ cp app/.env.example app/.env        # then paste your keys into app/.env (never 
 python app/app.py                   # serves http://127.0.0.1:8000/ask
 ```
 
-Check every scenario and count points (in a second terminal, from the repository folder):
+Check every scenario and count points (in a second terminal, from the repository folder). The service requires a signed token, so the unmodified kit runner gets 401 until the organisers confirm how their scorer authenticates (see `specs/001-lanesure-claims-assistant/api-security.md` section 9); our copy `tools/runner_auth.py` sends the token (planned, task T087):
 
 ```bash
 python tools/runner.py --url http://127.0.0.1:8000/ask --questions scenarios/questions.jsonl --out answers.jsonl
@@ -108,6 +108,7 @@ The details are in [EVALUATION.md](EVALUATION.md), the product brief in [PRD.md]
 | 2026-12-19 | Three more analysis fixes: date extraction from the question and the authority order with its tie rule are now in tasks T040, T041, T045 and T024 (FR-005, FR-007); ingestion emits an `ingest.run` audit event (T039, T118); the governance doc no longer says real authentication is out of scope (only password sign-in, single sign-on and multi-factor authentication are) |
 | 2026-12-19 | Three more analysis fixes: the duplicate `/logs` build and test tasks were merged into the audit tasks (tasks now T001 to T145; later task numbers shifted down by two); audit appends are serialised with a lock and a concurrency test; every task now has an owner (the two shared evaluation tasks are team-owned) |
 | 2026-12-19 | Three more analysis fixes: the reply when the audit record cannot be written is now defined (normal envelope, null amount, not a refusal); a lost audit file restarts the hash chain visibly and the service must be able to read its own host log stream (checked at deployment); the internal request deadline is 50 s inside the kit's 60 s limit (`REQUEST_DEADLINE_S`) |
+| 2026-12-19 | Three more analysis fixes: a full 45-scenario local run now comes before judging deployment (T101), and the local scenario runs use `tools/runner_auth.py` because an enforced service rejects the kit runner (T052); the dedicated OpenRouter key with its own credit limit is part of T020; PRD and EVALUATION now have audit and API-security success rows (all TBD) |
 | 2026-12-18 | Provisional work-area owners assigned in [TEAM.md](TEAM.md): Randhir (API, safety, deploy), Vijay (ingestion and OCR), Shriprakash (retrieval), Phani Sai (data, access control, calculation). Swap if skills differ. |
 | 2026-12-18 | Added the kickoff deck's nine traps and five judging angles, mapped to our controls ([docs/DESIGN_GUIDE.md](docs/DESIGN_GUIDE.md) section 7), and a cost-of-error table in [PRD.md](PRD.md). |
 
