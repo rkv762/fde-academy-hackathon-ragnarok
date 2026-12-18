@@ -1,5 +1,6 @@
 """T027: every file under data/documents is either indexed with a complete document record or explicitly marked
 unreadable, and the traps in the data room carry the status that keeps them from deciding an answer."""
+import os
 from pathlib import Path
 
 import pytest
@@ -27,11 +28,11 @@ def test_records_are_complete(built_index):
 
 def test_unreadable_files_are_marked_not_dropped(built_index):
     docs, _chunks, _tables, summary = built_index
-    assert sorted(summary["unreadable"]) == [
-        "22_Garage_Audit_G-114_Nov2026.pdf",
-        "23_SIU_Case_Summaries_Nov2026.pdf",
-        "27_Fax_Inbox/fax_2026-12-11_0937.pdf",
-    ]
+    expected = ["22_Garage_Audit_G-114_Nov2026.pdf", "23_SIU_Case_Summaries_Nov2026.pdf",
+                "27_Fax_Inbox/fax_2026-12-11_0937.pdf"]
+    if os.environ.get("SIU_PDF_KEY"):  # a protected build can read the investigation file
+        expected.remove("23_SIU_Case_Summaries_Nov2026.pdf")
+    assert sorted(summary["unreadable"]) == expected
     for d in docs:
         if d.doc_id in summary["unreadable"]:
             assert d.status == "unreadable" and d.read_quality == "failed" and "cannot read" in d.notes
@@ -65,6 +66,7 @@ def test_proposed_and_withdrawn_endorsements(built_index):
 
 def test_scanned_circular_uses_the_image_not_the_text_layer(built_index):
     """The text layer of circular 44 says 1,60,000; the image says 1,00,000 (scenario E1)."""
+import os
     _docs, chunks, tables, _ = built_index
     ov = [o for o in tables["approval"]["overrides"] if o["circular"] == "LS/CL/2026/44"]
     assert ov and ov[0]["executive"] == 100000 and ov[0]["manager"] == 500000
