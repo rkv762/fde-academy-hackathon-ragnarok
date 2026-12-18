@@ -17,7 +17,8 @@ answers.jsonl
 .index/
 spend_ledger*.json
 answers*.jsonl
-audit/
+/audit/
+/app/audit/
 *.debug.log
 .pytest_cache/
 .venv/

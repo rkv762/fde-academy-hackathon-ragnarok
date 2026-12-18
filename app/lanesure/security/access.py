@@ -78,14 +78,23 @@ def authorisation_from_credential(cred, body_user=None) -> Authorisation:
     Identity and role come from the token. A `user` object in the body is only checked against it: any field that
     differs is a 403. Application tokens (an allow-list of users they may act for) are completed in task T083.
     """
-    if getattr(cred, "typ", None) != "user":
-        from ..auth.tokens import AuthError
+    from ..auth.tokens import AuthError
 
-        raise AuthError("this route takes a user credential")
-    auth = build_authorisation(cred.role, cred.sub)  # InvalidRole for an unknown role or empty id
-    if body_user is not None:
-        if body_user.id is not None and body_user.id != auth.user_id:
-            raise IdentityMismatch("id")
-        if body_user.role is not None and body_user.role != auth.role:
-            raise IdentityMismatch("role")
-    return auth
+    typ = getattr(cred, "typ", None)
+    if typ == "user":
+        auth = build_authorisation(cred.role, cred.sub)  # InvalidRole for an unknown role or empty id
+        if body_user is not None:
+            if body_user.id is not None and body_user.id != auth.user_id:
+                raise IdentityMismatch("id")
+            if body_user.role is not None and body_user.role != auth.role:
+                raise IdentityMismatch("role")
+        return auth
+    if typ == "application":
+        # an application may act only for the roles and ids on its allow-list; it must say whom it acts for
+        if body_user is None or not body_user.id or not body_user.role:
+            raise IdentityMismatch("acting user missing")
+        roles, ids = cred.act_for.get("roles") or [], cred.act_for.get("ids")
+        if body_user.role not in roles or (ids is not None and body_user.id not in ids):
+            raise IdentityMismatch("outside allow-list")
+        return build_authorisation(body_user.role, body_user.id)
+    raise AuthError("this route takes a user or application credential")

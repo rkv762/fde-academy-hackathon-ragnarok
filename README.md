@@ -60,11 +60,26 @@ cp app/.env.example app/.env        # then paste your keys into app/.env (never 
 python app/app.py                   # serves http://127.0.0.1:8000/ask
 ```
 
-Check every scenario and count points (in a second terminal, from the repository folder). The service requires a signed token, so the unmodified kit runner gets 401 until the organisers confirm how their scorer authenticates (see `specs/001-lanesure-claims-assistant/api-security.md` section 9); our copy `tools/runner_auth.py` sends the token (planned, task T087):
+### Tokens (the API refuses every call without one)
+
+No token, no data. Identity and role come only from a signed token; a role written in the request body is never believed. The service holds public keys only; the private key stays on the administrator's machine, outside the repository.
 
 ```bash
-python tools/runner.py --url http://127.0.0.1:8000/ask --questions scenarios/questions.jsonl --out answers.jsonl
-python tools/score.py --scorecard SCORECARD.md
+# once: make a signing key outside the repo; the command prints the value for AUTH_PUBLIC_KEYS
+python -m lanesure.auth.issue gen-key --out ~/lanesure-secrets/ed25519.pem --kid k1
+# set AUTH_ISSUER, AUTH_AUDIENCE and AUTH_PUBLIC_KEYS in app/.env (see app/.env.example), then issue a token
+python -m lanesure.auth.issue token --key ~/lanesure-secrets/ed25519.pem --kid k1 --type user --sub CU-10146 --role customer --ttl 3600
+python -m lanesure.auth.issue token --key ~/lanesure-secrets/ed25519.pem --kid k1 --type application --sub scorer --act-roles customer,claims_executive,claims_manager --ttl 7200
+python -m lanesure.auth.issue revoke --file revoked.json --app scorer      # set REVOKED_FILE to that file; takes effect on the next call
+```
+
+Run these from `app/`. A token is printed once and is never stored. Persona and scorer tokens are handed over privately with the submission, never through this repository. The lifetime caps are still a team decision (`TOKEN_MAX_LIFETIME_*`).
+
+Check every scenario and count points (in a second terminal, from the repository folder). The unmodified kit runner sends no token and gets 401, so use our copy, which reads the token from an environment variable. Whether the organisers' own scorer can send a token is **not yet confirmed** (`specs/001-lanesure-claims-assistant/api-security.md` section 9):
+
+```bash
+SCORER_TOKEN=<application token> python tools/runner_auth.py --url http://127.0.0.1:8000/ask --questions scenarios/questions.jsonl --out answers.jsonl
+python tools/score.py --key scenarios/key.jsonl --answers answers.jsonl --scorecard SCORECARD.md
 ```
 
 Keys: set `LLM_CHAIN` and `OPENROUTER_API_KEY` in `app/.env` locally, and as secrets on the host. `.env` is in `.gitignore`.
@@ -111,6 +126,7 @@ The details are in [EVALUATION.md](EVALUATION.md), the product brief in [PRD.md]
 | 2026-12-19 | Three more analysis fixes: a full 45-scenario local run now comes before judging deployment (T101), and the local scenario runs use `tools/runner_auth.py` because an enforced service rejects the kit runner (T052); the dedicated OpenRouter key with its own credit limit is part of T020; PRD and EVALUATION now have audit and API-security success rows (all TBD) |
 | 2026-12-19 | Work moved to the feature branch `001-lanesure-claims-assistant` (created from the same commit as `spec-kit-setup`, local only); stale notes in the requirements checklist corrected (spending limit now US$5 per day, seven stories) |
 | 2026-12-19 | Requirement added: an answer that rests on a document clause now quotes a short excerpt of it, copied word for word by code (never written by the model) and checked against the cited clause (FR-003, SC-009, US1 scenario 9; tasks T028, T047, T048, T092) |
+| 2026-12-19 | Phase 5: the API now verifies signed tokens (asymmetric, pinned algorithm, revocation without restart), builds identity only from the token, refuses everything else with one identical 401, and ships the administrator token tool and `tools/runner_auth.py` |
 | 2026-12-19 | Excerpt follow-ups: the output scrubber allows LaneSure's own published contact details (so a quoted clause printing the helpline number is not blocked) and drops only the excerpt when it alone trips the check; answers from table rows quote the one matching row; payout answers insert their excerpt in T098 |
 | 2026-12-19 | Test coverage for the quoted table row added: the payout-answer test (T092) and the evaluation row now cover both the clause excerpt and the table row |
 | 2026-12-18 | Provisional work-area owners assigned in [TEAM.md](TEAM.md): Randhir (API, safety, deploy), Vijay (ingestion and OCR), Shriprakash (retrieval), Phani Sai (data, access control, calculation). Swap if skills differ. |
