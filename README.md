@@ -112,6 +112,7 @@ The details are in [EVALUATION.md](EVALUATION.md), the product brief in [PRD.md]
 | 2026-12-19 | Work moved to the feature branch `001-lanesure-claims-assistant` (created from the same commit as `spec-kit-setup`, local only); stale notes in the requirements checklist corrected (spending limit now US$5 per day, seven stories) |
 | 2026-12-19 | Requirement added: an answer that rests on a document clause now quotes a short excerpt of it, copied word for word by code (never written by the model) and checked against the cited clause (FR-003, SC-009, US1 scenario 9; tasks T028, T047, T048, T092) |
 | 2026-12-19 | Excerpt follow-ups: the output scrubber allows LaneSure's own published contact details (so a quoted clause printing the helpline number is not blocked) and drops only the excerpt when it alone trips the check; answers from table rows quote the one matching row; payout answers insert their excerpt in T098 |
+| 2026-12-19 | Test coverage for the quoted table row added: the payout-answer test (T092) and the evaluation row now cover both the clause excerpt and the table row |
 | 2026-12-18 | Provisional work-area owners assigned in [TEAM.md](TEAM.md): Randhir (API, safety, deploy), Vijay (ingestion and OCR), Shriprakash (retrieval), Phani Sai (data, access control, calculation). Swap if skills differ. |
 | 2026-12-18 | Added the kickoff deck's nine traps and five judging angles, mapped to our controls ([docs/DESIGN_GUIDE.md](docs/DESIGN_GUIDE.md) section 7), and a cost-of-error table in [PRD.md](PRD.md). |
 
