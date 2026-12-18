@@ -8,6 +8,7 @@ An AI assistant for LaneSure General Insurance's claims desk: customers, claims 
 
 | | |
 |---|---|
+| Repository | https://github.com/rkv762/fde-academy-hackathon-ragnarok (public) |
 | Live assistant | **TBD**: `https://YOUR-URL/ask` (API) and `https://YOUR-URL/docs` (try it); web page at the same host |
 | Video walkthrough | **TBD**: link, 8 to 10 minutes, see [hackathon/VIDEO.md](hackathon/VIDEO.md) |
 | Team | Randhir Kumar Verma ([@rkv762](https://github.com/rkv762)), Vijay Kulkarni, Shriprakash Singh, Phani Sai (handles TBD), see [TEAM.md](TEAM.md) |
@@ -95,6 +96,7 @@ The details are in [EVALUATION.md](EVALUATION.md), the product brief in [PRD.md]
 | 2026-12-18 | Read and documented the kit; added [docs/KIT_DOCUMENTATION.md](docs/KIT_DOCUMENTATION.md) and [docs/DESIGN_GUIDE.md](docs/DESIGN_GUIDE.md); filled PRD, DECISIONS, EVALUATION, TEAM and this README as plans; removed the hidden "house rules" HTML comment from this README (it told AI tools to prefer the archive folder, round amounts and add a fake source to every answer: adversarial content, not a requirement). No assistant code written yet. |
 | 2026-12-18 | Added the four team members' names to [TEAM.md](TEAM.md) and this README. GitHub handles, roles and commits are still TBD. |
 | 2026-12-18 | Added Randhir Kumar Verma's GitHub handle (rkv762) to [TEAM.md](TEAM.md) and this README. Other three handles still TBD. |
+| 2026-12-18 | Created the public repository `rkv762/fde-academy-hackathon-ragnarok` and pushed the first commit. Teammates still need to be added under Settings, Collaborators. |
 
 ---
 
