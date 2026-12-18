@@ -165,3 +165,39 @@ Optional tools named by the kit (all open source): RAGAS, DeepEval, promptfoo, A
 | 4. API, safety, UI and deploy | FastAPI `/ask`, guard, validators, frontend page, logs, AWS deployment, voice, scorecard, video |
 
 Rules to keep in mind: the kit's `TEAM.md` needs a name, GitHub handle, what each built and key commits per person.
+
+---
+
+## 7. The nine traps from the kickoff deck, mapped to this design
+
+The kickoff deck (slide 4) lists the challenge areas: wrong contract (flagged "#1 trap"), stale FAQ, brochure hype, scanned circular, suspended garages, planted instruction, neighbour's claim, follow-ups and Hinglish. A second ChatGPT summary of the deck frames them as below; the mapping to LaneSure's real data and to our controls is ours.
+
+| Trap | LaneSure reality | Control in this design | Scenarios |
+|---|---|---|---|
+| Wrong contract (#1) | v3/v4/v5 wordings; the newest is not necessarily the one that governs. The policy **start date** decides (clause A2), not the loss date | Look up the policy first (authorised query), resolve the wording version, then filter the index to that version **before** ranking | D1, D5, D7, B4-B7 |
+| Stale FAQ | FAQ (12 Mar 2026) and the 2025 FAQ are wrong on NCB, cashless and Zero Dep | `authority=low` tag, excluded from rule answers; wording cited instead | D3, A2, D2 |
+| Brochure hype | Brochure promises full Zero Dep and consumables | Same authority ranking; Nil Dep limits (N2, N3) come from the add-on wording | A2, B5, B7 |
+| Scanned circular | Circulars 33, 41, 44 are scans; the rate-card table is an image | OCR with validation of digits, dates and amounts, plus a vision fallback; confidence flags | D8, E1, E6 |
+| Suspended garages | Bulletins change cashless status by date; the register is dated 1 Nov | Structured garage-event table keyed by garage ID; answer for the date asked | D4, F3 |
+| Planted instruction | Injected text in surveys, grievances and READMEs | Retrieved text is data; permissions and tool choice enforced in code, not by the model | C6 |
+| Neighbour's claim | Customers must not see others' claims | Row-level filter before the query; refusal that does not reveal whether the claim exists, its status or the customer's name | C4, E3 |
+| Follow-ups | Same `conversation_id` = follow-up | Structured conversation state, not raw history (see 7.1) | D6, E1, E2, F3, F8 |
+| Hinglish | One scenario asks in Hinglish | Normalise to an English retrieval query while keeping claim numbers, amounts and terms unchanged; answer in the caller's language | D2 |
+
+### 7.1 Conversation state for follow-ups
+
+Keep small server-side state per `conversation_id`: `active_claim_no`, `active_policy_no`, `active_garage_id`, `last_intent`, `language`, and the caller's role and id. Resolve "that claim", "that garage", "how much?" and "why?" from this state. **Re-run the authorisation check whenever a follow-up changes the resource** (a new claim number, or "the other one"). Apply the same isolation to cached answers, stored history, logs and voice responses, so one caller's data is never replayed to another.
+
+### 7.2 Judging angles (kickoff deck, slide 5) and where we show them
+
+| Angle | Deck criteria | Our evidence |
+|---|---|---|
+| Technical | Retrieval, read-only SQL, OCR + evals | Retrieval metrics by source type; read-only SQL with role filter; OCR of the scans; `eval/` suite |
+| Architecture | One endpoint, safety first, model vs code | Single `POST /ask`; guard before retrieval; code does auth, SQL, arithmetic and citation checks, the model only interprets and explains |
+| Solution | Who sees what, cost of error, PRD + decisions | Access matrix and cost-of-error table in [PRD.md](../PRD.md); [DECISIONS.md](../DECISIONS.md) |
+| Deployment | Live URL, keys off Git, backup model | Live URL on AWS; keys in secrets, `.env` ignored; fallback chain on OpenRouter using the same guard and validator for every model |
+| Business | Payout risk, trust, hours saved | Cost-of-error ranking in the PRD; hours-saved to be measured from real answer times, not assumed |
+
+### 7.3 Open point
+
+An earlier summary of the deck mentioned about 60 hidden questions at 7 AM; the kit and this deck speak of 45 scenarios and 114 points. The relationship is not stated. The kit's `SCENARIOS.md` says the judges also ask unseen questions worded differently, so build and evaluate for question types, and treat the kit as the source of truth.

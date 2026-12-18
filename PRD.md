@@ -59,3 +59,16 @@
   | OCR or speech error (a wrong digit, a misheard name) | Confidence flags, confirm-back for voice, say "cannot read" rather than guess |
   | Model outage, rate limit or cost spike | Fallback model chain, cache, budget cap, deterministic path for common questions |
   | Silent drift when rules or data change | Scheduled eval run, log review, and human review of sampled answers before any real use |
+
+  **Cost of error, ranked by business impact** (how we prioritise testing; the deck asks for "cost of error"):
+
+  | Error | Consequence |
+  |---|---|
+  | Privacy violation (another customer's data, full Aadhaar or phone, SIU or fraud flag) | Confidentiality and compliance breach; zero tolerance |
+  | Overestimated payout | Money paid out that the wording does not owe; customer dispute when corrected |
+  | Underestimated payout or wrong rejection | Customer dissatisfaction, grievances, escalations |
+  | Wrong garage status | Customer faces an unexpected repair bill |
+  | Wrong clause cited or wrong wording version | Loss of trust; the explanation cannot be defended |
+  | Unsupported promise ("100% paid, no deductions") | Operational and reputational risk (the deck's opening slide) |
+
+  **Business value:** fewer repeat calls and escalations, faster answers for executives, and more accurate payouts. Hours saved are **TBD** and will be estimated from measured answer times, not assumed.
