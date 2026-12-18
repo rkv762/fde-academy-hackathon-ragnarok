@@ -66,7 +66,6 @@ def test_proposed_and_withdrawn_endorsements(built_index):
 
 def test_scanned_circular_uses_the_image_not_the_text_layer(built_index):
     """The text layer of circular 44 says 1,60,000; the image says 1,00,000 (scenario E1)."""
-import os
     _docs, chunks, tables, _ = built_index
     ov = [o for o in tables["approval"]["overrides"] if o["circular"] == "LS/CL/2026/44"]
     assert ov and ov[0]["executive"] == 100000 and ov[0]["manager"] == 500000
