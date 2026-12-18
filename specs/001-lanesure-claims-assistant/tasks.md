@@ -181,8 +181,8 @@ Single Python service under `app/` (entry point `app/app.py`, package `app/lanes
 - [ ] T084 [US7] Add failed-attempt throttling per source and per credential in `app/lanesure/auth/limits.py` (extends T071), emitting `security.alert` events with thresholds from settings; only failed attempts count toward this throttle, so successful calls with a valid token can never be throttled by it
 - [ ] T085 [US7] Add transport controls in `app/lanesure/api.py`: HTTPS enforcement when `ENFORCE_HTTPS` is on, protective headers, `Cache-Control: no-store`, no cross-origin access, method and content-type allow-list, body-size and JSON-depth limits, minimal `/health`, and a contract page that carries no data
 - [ ] T086 [US7] Emit a `credential.check` audit event for every protected call (outcome, reason code, token type, application name, hashed `Credential.jti`, source hash, user acted for; never the token) and strip tokens and query strings from every log line, using `app/lanesure/audit/events.py`
-- [ ] T087 [P] [US7] Add `tools/runner_auth.py`, a copy of the kit's runner that adds the `Authorization` header, leaving `tools/runner.py` untouched; document in `README.md` how to issue persona and scorer tokens (kept outside Git) and record the organisers' answer on whether their scorer can send a token (api-security.md section 9, research check 8). Send the message to the organisers before deployment (T140), and keep the answer in `README.md`. If the scorer can send a header, nothing else is needed; if it cannot, T088 applies the query-token option and T140 applies its conditions
-- [ ] T088 [US7] Issue the persona tokens for the video and the scorer application token (allow-list limited to the scenario users) with the administrator tool, store them outside the repository, and record in `README.md` only how they are handed over, never the tokens. Only if the organisers' scorer cannot send a header: set `ALLOW_TOKEN_IN_QUERY` for the application type only, with a short expiry, a low call limit that still allows one full scoring run (about 45 questions) plus a judge's session, and revoke the token after judging; do this only after the T140 log condition holds, and record the change as a `system.config` audit event
+- [ ] T087 [P] [US7] Add `tools/runner_auth.py`, a copy of the kit's runner that adds the `Authorization` header, leaving `tools/runner.py` untouched; document in `README.md` how to issue persona and scorer tokens (kept outside Git) and record the organisers' answer on whether their scorer can send a token (api-security.md section 9, research check 8). Send the message to the organisers before deployment (T138), and keep the answer in `README.md`. If the scorer can send a header, nothing else is needed; if it cannot, T088 applies the query-token option and T138 applies its conditions
+- [ ] T088 [US7] Issue the persona tokens for the video and the scorer application token (allow-list limited to the scenario users) with the administrator tool, store them outside the repository, and record in `README.md` only how they are handed over, never the tokens. Only if the organisers' scorer cannot send a header: set `ALLOW_TOKEN_IN_QUERY` for the application type only, with a short expiry, a low call limit that still allows one full scoring run (about 45 questions) plus a judge's session, and revoke the token after judging; do this only after the T138 log condition holds, and record the change as a `system.config` audit event
 
 **Checkpoint**: T073 to T078 pass; the token-defect matrix gives identical 401s; stories can use tokens in their end-to-end tests.
 
@@ -192,7 +192,7 @@ Single Python service under `app/` (entry point `app/app.py`, package `app/lanes
 
 **Goal**: State the payable amount and its components for a claim, within Rs 1 of the key.
 
-**Independent Test**: Calculator unit tests and the kit's payout scenarios, then the payout questions in the dev split (`eval/dev.jsonl`). The held-out set is not used here; it is run once, at T136.
+**Independent Test**: Calculator unit tests and the kit's payout scenarios, then the payout questions in the dev split (`eval/dev.jsonl`). The held-out set is not used here; it is run once, at T134.
 
 ### Tests for User Story 2 (write first, expect failure)
 
@@ -250,21 +250,21 @@ Single Python service under `app/` (entry point `app/app.py`, package `app/lanes
 - [ ] T110 [P] [US6] Write `tests/audit/test_trace_completeness.py`: for each route (rules-only answer, model-phrased answer, refusal, denied access, cache hit, limit reached, timeout, invalid caller) the request id returns an ordered trail from `request.received` or `request.rejected` to `response.sent`, with `Audit event.seq` increasing without gaps and `X-Request-Id` on the response
 - [ ] T111 [P] [US6] Write `tests/audit/test_model_call_records.py`: each model call writes every field of data-model.md `Model call record` including `Model call record.cost_basis` (`reported` or `estimated`), retries and fallback are recorded, and rules-only and cached answers show zero model calls and zero cost
 - [ ] T112 [P] [US6] Write `tests/audit/test_usage_reconcile.py`: the `/audit/usage` totals (calls, tokens, cost) equal the spend ledger of data-model.md section 4.1 for the day, cost per answer is computed from events, and after a simulated restart the ledger is rebuilt from the day's `model.call` events and the cap is not reset
-- [ ] T113 [P] [US6] Write `tests/audit/test_integrity.py`: altering, deleting and reordering an event in a scratch copy is reported by verification at the first break, `chain.anchor` links days, and a clean run verifies
+- [ ] T113 [P] [US6] Write `tests/audit/test_integrity.py`: altering, deleting and reordering an event in a scratch copy is reported by verification at the first break, `chain.anchor` links days, and a clean run verifies; and many concurrent requests (for example 50 at once) produce a gap-free `Audit event.seq` and a chain that verifies
 - [ ] T114 [P] [US6] Write `tests/audit/test_audit_privacy.py`: after running the full security suite under all three roles, no audit record contains question text, answer text, retrieved passages, full phone, email or Aadhaar numbers, fraud or investigation content or secret-like strings (data-model.md `Audit event.detail`)
-- [ ] T115 [P] [US6] Write `tests/audit/test_audit_access.py`: every `/audit/*` and `/logs` route returns 401 without an administrator-type token and for every user-type and application-type token, each attempt (success or failure) appears as `admin.access`, and no response includes the token
+- [ ] T115 [P] [US6] Write `tests/audit/test_audit_access.py`: every `/audit/*` and `/logs` route returns 401 without an administrator-type token and for every user-type and application-type token, each attempt (success or failure) appears as `admin.access`, and no response includes the token; and `/logs` output contains no question or answer text and no key strings in any line
 
 ### Implementation for User Story 6
 
 - [ ] T116 [US6] Implement event types, the request context and the `emit` helper in `app/lanesure/audit/events.py` per data-model.md `Audit event.type`, `Audit event.caller_hash`, `Audit event.resource_ref` and `Audit event.detail` (allowed keys only; anything else is dropped), with `AUDIT_HASH_RESOURCES` support
-- [ ] T117 [US6] Implement the append-only daily file, hash chain, standard-output copy, `chain.anchor` and verification in `app/lanesure/audit/chain.py` per data-model.md `Audit event.seq`, `Audit event.prev_hash` and `Audit event.event_hash`; on write failure fall back to standard output only, and signal `AUDIT_UNAVAILABLE` to the pipeline so data-bearing answers fail closed
+- [ ] T117 [US6] Implement the append-only daily file, hash chain, standard-output copy, `chain.anchor` and verification in `app/lanesure/audit/chain.py` per data-model.md `Audit event.seq`, `Audit event.prev_hash` and `Audit event.event_hash`; on write failure fall back to standard output only, and signal `AUDIT_UNAVAILABLE` to the pipeline so data-bearing answers fail closed. Appends are serialised: one writer per process holds a lock around reading the last hash, writing, and flushing, so concurrent requests produce one unbroken `Audit event.seq` and chain (the deployment is one instance); the lock is held only for the append, never across a model call or a database read
 - [ ] T118 [US6] Instrument the pipeline in `app/lanesure/pipeline.py`, `guard.py`, `state.py`, `security/access.py`, `security/sql.py`, `tools/`, `retrieval/index.py`, `calc/payout.py`, `validate.py` and `ingest/run.py` to emit the events of governance-and-audit.md section 2 (no question or answer text), and set `X-Request-Id` in `api.py`
 - [ ] T119 [US6] Instrument `app/lanesure/llm/client.py` and `llm/budget.py` to write a `model.call` event per call with every field of data-model.md `Model call record` (provider-reported tokens and cost, otherwise estimated from the recorded price and marked), and `budget.event` at 80% and at the cap
 - [ ] T120 [US6] Rebuild the spend ledger of data-model.md section 4.1 from the day's `model.call` events at start-up in `app/lanesure/llm/budget.py` (from the audit file, or from the host log stream when the file is lost), and fail safe to the cap behavior if neither can be read
 - [ ] T121 [US6] Implement the consumption summary in `app/lanesure/audit/usage.py` per data-model.md `Usage summary` (by day, `Usage summary.by_model`, `Usage summary.by_route`, `Usage summary.by_role`, cap view, reported versus estimated cost)
 - [ ] T122 [US6] Implement the model and prompt register and the `system.config` event in `app/lanesure/audit/register.py` per data-model.md `Register entry`; version prompts in `app/lanesure/llm/prompts.py` with a content hash; record models, prompt versions, `AS_OF_DATE`, data version and commit id at every start, never secrets
 - [ ] T123 [US6] Implement alert thresholds in `app/lanesure/audit/alerts.py` from settings (repeated denied access by one caller, injection spike, validation failures, backup-model share, spend at 80%, chain break), emitting `security.alert` events
-- [ ] T124 [US6] Add the admin routes in `app/lanesure/api.py`: `GET /audit/events`, `GET /audit/requests/{request_id}`, `GET /audit/usage`, `GET /audit/verify`, `GET /audit/register`, and extend `GET /logs`, all behind an administrator-type token and each recorded as `admin.access` (contract: [ask-api.openapi.yaml](./contracts/ask-api.openapi.yaml))
+- [ ] T124 [US6] Add the admin routes in `app/lanesure/api.py`: `GET /audit/events`, `GET /audit/requests/{request_id}`, `GET /audit/usage`, `GET /audit/verify`, `GET /audit/register`, and extend `GET /logs`, all behind an administrator-type token and each recorded as `admin.access` (contract: [ask-api.openapi.yaml](./contracts/ask-api.openapi.yaml)). `GET /logs` returns redacted lines only, and a link to it is added to the demo page (T127) and the admin view (T125)
 - [ ] T125 [US6] Add the admin view in `app/web/audit.html`: token field, request trace timeline by request id, usage by model, route and role, register and alerts; link it from `app/web/index.html` (extends the demo page task T127)
 - [ ] T126 [US6] Add a lookup for administrators to compute the `caller_hash` of a known user id and open that person's trail, in `app/lanesure/audit/events.py` and the admin view, without any way to recover an id from a hash
 
@@ -287,23 +287,21 @@ Single Python service under `app/` (entry point `app/app.py`, package `app/lanes
 
 **Purpose**: Operations, held-out evaluation, deployment and documentation.
 
-- [ ] T131 [P] Implement the admin-only `GET /logs` view in `app/lanesure/api.py` returning redacted lines (administrator-type token; 401 otherwise) and link it from the demo page
-- [ ] T132 [P] Write `tests/api/test_logs_and_secrets.py`: `/logs` without a token is 401; no question or answer text and no key strings in any log line
-- [ ] T133 [P] Write `tests/api/test_cap_behavior.py` (spec FR-028): at the cap, rule-and-record questions still answer; model-dependent ones reply "daily limit reached, try tomorrow" with `refused: false`
-- [ ] T134 [P] Write `tests/api/test_timeout_and_fallback.py`: a slow request returns the safe 60-second reply; a failing primary model falls back to the backup with the same security checks
-- [ ] T135 Write both splits in the groups listed in [EVALUATION.md](../../EVALUATION.md) "Your own tests": the dev split in `eval/dev.jsonl` and `eval/dev_key.jsonl` (about 40 reworded and Hinglish questions, written first and used freely for tuning) and the held-out set in `eval/questions.jsonl` and `eval/key.jsonl` (about 80 questions, written by a different team member than the one tuning that area, and never opened during tuning)
-- [ ] T136 Freeze the configuration (models, prompts, retrieval settings, commit id), then run the held-out set **once**; record accuracy by group and the commit id in EVALUATION.md. If it drives any later change, record that the set is used and write a fresh one before reporting again
-- [ ] T137 Measure answer time (median and slowest) and model cost per answer and per day from the usage report (`/audit/usage`); record against the 10 s, 60 s and US$5 targets in EVALUATION.md
-- [ ] T138 Choose the cheap, strong and backup models by testing two or three candidates on the 45 kit scenarios and the dev split only (never the held-out set); record the choice and cost in [DECISIONS.md](../../DECISIONS.md) (research open check 1)
-- [ ] T139 Update `Dockerfile` for the new dependencies; keep Tesseract; keep one instance. Run `ingest.run --public` at image build and `ingest.run --protected` in the container's start command using the secret injected by the host, so no key is ever a build argument, an `ENV` line, a layer or part of `.index/` baked into the image; the start command must finish the protected step before the service accepts requests, and without the key must start with the investigation file marked unreadable
-- [ ] T140 Decide the AWS service and region by checking availability and quota (research R-12, open check 4); deploy with secrets and the public verification keys in the secret store (never a private signing key), HTTPS only and logs to the host log service; fall back to the kit's Cloud Run route if this exceeds one hour; record the choice in DECISIONS.md. Turn off, or configure to strip the query string from, the host and load-balancer access logs before `ALLOW_TOKEN_IN_QUERY` is ever enabled, and check on the live URL that a test token sent in the query appears in no host log
-- [ ] T141 Run [quickstart.md](./quickstart.md) steps 2a, 3, 4 and 4a against the live URL, including a deliberate primary-model failure to prove the backup works. For spec SC-009, take five answers across rule, amount and media questions and time how long a reviewer needs to open the cited clause from `sources`; record the longest time in EVALUATION.md against the one-minute target
-- [ ] T142 Search the repository history and working tree for keys, tokens, private signing keys and the investigation password (for example with `git grep`), and inspect the built image (`docker history` and a search of its layers for the key and the decrypted investigation text); confirm none are present
-- [ ] T143 Update [README.md](../../README.md) (run command, live URL, results), [EVALUATION.md](../../EVALUATION.md), [DECISIONS.md](../../DECISIONS.md), [TEAM.md](../../TEAM.md) (real commits and handles) and the model and prompt registers in [governance-and-audit.md](./governance-and-audit.md) with measured facts only
-- [ ] T144 Update [architecture.md](./architecture.md), the plan diagram and the README diagram to match what was built and deployed (AWS service choice, any added or removed components)
-- [ ] T145 Run `/speckit-analyze` for cross-artifact consistency and fix findings in spec, plan and tasks before the final run
-- [ ] T146 Record the 8 to 10 minute video per `hackathon/VIDEO.md`, showing the live URL and logs but never `app/.env` or any key
-- [ ] T147 Submit the repository link and entry as the kit instructs
+- [ ] T131 [P] Write `tests/api/test_cap_behavior.py` (spec FR-028): at the cap, rule-and-record questions still answer; model-dependent ones reply "daily limit reached, try tomorrow" with `refused: false`
+- [ ] T132 [P] Write `tests/api/test_timeout_and_fallback.py`: a slow request returns the safe 60-second reply; a failing primary model falls back to the backup with the same security checks
+- [ ] T133 Write both splits in the groups listed in [EVALUATION.md](../../EVALUATION.md) "Your own tests": the dev split in `eval/dev.jsonl` and `eval/dev_key.jsonl` (about 40 reworded and Hinglish questions, written first and used freely for tuning) and the held-out set in `eval/questions.jsonl` and `eval/key.jsonl` (about 80 questions, written by a different team member than the one tuning that area, and never opened during tuning)
+- [ ] T134 Freeze the configuration (models, prompts, retrieval settings, commit id), then run the held-out set **once**; record accuracy by group and the commit id in EVALUATION.md. If it drives any later change, record that the set is used and write a fresh one before reporting again
+- [ ] T135 Measure answer time (median and slowest) and model cost per answer and per day from the usage report (`/audit/usage`); record against the 10 s, 60 s and US$5 targets in EVALUATION.md
+- [ ] T136 Choose the cheap, strong and backup models by testing two or three candidates on the 45 kit scenarios and the dev split only (never the held-out set); record the choice and cost in [DECISIONS.md](../../DECISIONS.md) (research open check 1)
+- [ ] T137 Update `Dockerfile` for the new dependencies; keep Tesseract; keep one instance. Run `ingest.run --public` at image build and `ingest.run --protected` in the container's start command using the secret injected by the host, so no key is ever a build argument, an `ENV` line, a layer or part of `.index/` baked into the image; the start command must finish the protected step before the service accepts requests, and without the key must start with the investigation file marked unreadable
+- [ ] T138 Decide the AWS service and region by checking availability and quota (research R-12, open check 4); deploy with secrets and the public verification keys in the secret store (never a private signing key), HTTPS only and logs to the host log service; fall back to the kit's Cloud Run route if this exceeds one hour; record the choice in DECISIONS.md. Turn off, or configure to strip the query string from, the host and load-balancer access logs before `ALLOW_TOKEN_IN_QUERY` is ever enabled, and check on the live URL that a test token sent in the query appears in no host log
+- [ ] T139 Run [quickstart.md](./quickstart.md) steps 2a, 3, 4 and 4a against the live URL, including a deliberate primary-model failure to prove the backup works. For spec SC-009, take five answers across rule, amount and media questions and time how long a reviewer needs to open the cited clause from `sources`; record the longest time in EVALUATION.md against the one-minute target
+- [ ] T140 Search the repository history and working tree for keys, tokens, private signing keys and the investigation password (for example with `git grep`), and inspect the built image (`docker history` and a search of its layers for the key and the decrypted investigation text); confirm none are present
+- [ ] T141 Update [README.md](../../README.md) (run command, live URL, results), [EVALUATION.md](../../EVALUATION.md), [DECISIONS.md](../../DECISIONS.md), [TEAM.md](../../TEAM.md) (real commits and handles) and the model and prompt registers in [governance-and-audit.md](./governance-and-audit.md) with measured facts only
+- [ ] T142 Update [architecture.md](./architecture.md), the plan diagram and the README diagram to match what was built and deployed (AWS service choice, any added or removed components)
+- [ ] T143 Run `/speckit-analyze` for cross-artifact consistency and fix findings in spec, plan and tasks before the final run
+- [ ] T144 Record the 8 to 10 minute video per `hackathon/VIDEO.md`, showing the live URL and logs but never `app/.env` or any key
+- [ ] T145 Submit the repository link and entry as the kit instructs
 
 ---
 
@@ -319,7 +317,7 @@ Single Python service under `app/` (entry point `app/app.py`, package `app/lanes
 - **US4 (Phase 7)**: depends on US1 routing (T045) and state (T022).
 - **US6 (Phase 8)**: the event schema and chain (T116, T117) are built in Foundational time alongside T019 so every later task can emit events; tests T110 to T115 can be written then; instrumentation (T118, T119) follows the pipeline (T049) and the model client (T020); usage and ledger rebuild (T120, T121) need T119.
 - **US5 (Phase 9)**: the page (T127) can start after Foundational; voice (T129) needs working text answers.
-- **Polish (Phase 10)**: after the stories wanted for the entry; T139 to T141 (deployment) should start as early as possible, not at the end (the deck says to deploy early).
+- **Polish (Phase 10)**: after the stories wanted for the entry; T137 to T139 (deployment) should start as early as possible, not at the end (the deck says to deploy early).
 
 ### Within a story
 
@@ -355,12 +353,12 @@ Task: "Implement audio in app/lanesure/ingest/audio.py"         (T034)
 
 | Owner | Folders and tasks |
 |---|---|
-| Randhir Kumar Verma: API, safety, deploy | `api.py`, `pipeline.py`, `guard.py`, `replies.py`, `validate.py`, `logging.py`, `llm/`, `web/`, `audit/`, `auth/`, tests under `tests/api`, `tests/security` and `tests/audit`; T001 to T007, T011, T015 to T022, T060 to T071, T073 to T088, T110 to T126, T127 to T134, T137 to T147 |
+| Randhir Kumar Verma: API, safety, deploy | `api.py`, `pipeline.py`, `guard.py`, `replies.py`, `validate.py`, `logging.py`, `llm/`, `web/`, `audit/`, `auth/`, tests under `tests/api`, `tests/security` and `tests/audit`; T001 to T007, T011, T028, T046 to T049, T056, T057, T072, T015 to T022, T060 to T071, T073 to T088, T110 to T126, T127 to T132, T135 to T145 |
 | Vijay Kulkarni: ingestion and OCR | `ingest/`; T027, T029 to T039, T050 |
-| Shriprakash Singh: retrieval | `retrieval/`, `router.py`; T023 to T026, T040, T041, T045, T051 to T054, T104 to T108 |
-| Phani Sai: data, access control, calculation | `security/access.py`, `security/sql.py`, `security/masking.py`, `tools/`, `calc/`; T008 to T010, T012 to T014, T042 to T044, T089 to T101 |
+| Shriprakash Singh: retrieval | `retrieval/`, `router.py`; T023 to T026, T040, T041, T045, T051 to T054, T102, T103, T104 to T109 |
+| Phani Sai: data, access control, calculation | `security/access.py`, `security/sql.py`, `security/masking.py`, `tools/`, `calc/`; T008 to T010, T012 to T014, T055, T058, T059, T042 to T044, T089 to T101 |
 
-Shared: dev and held-out questions (T135), final integration (T141).
+Shared: dev and held-out questions (T133), the one held-out run (T134), final integration (T139). Randhir carries the largest share; rebalance when the teammates confirm their areas.
 
 ## Implementation Strategy
 
@@ -370,19 +368,19 @@ Setup, Foundational, US1, US3 and US7 (no unauthenticated call may ever reach th
 
 ### Incremental delivery
 
-1. MVP above, deployed early (T139 to T141 as soon as the MVP is stable).
+1. MVP above, deployed early (T137 to T139 as soon as the MVP is stable).
 2. Add US2 (amounts), then re-run the full kit scorer.
 3. Add US4, then the rest of US6 (usage report, register, alerts, admin view, T121 to T126 and the audit tests T110 to T115), then US5.
 4. Held-out run, cost measurement, documentation and video.
 
 ### Risks to watch
 
-- AWS availability and quota (T140); the constitution's fallback applies.
+- AWS availability and quota (T138); the constitution's fallback applies.
 - OCR digit accuracy on scans (T033, T035); verify digits against typed neighbours.
-- Model price and identifier changes (T138); no identifiers are hard-coded.
+- Model price and identifier changes (T136); no identifiers are hard-coded.
 
 ## Notes
 
-- Total tasks: 147. Per phase: Setup 7, Foundational 15, US1 32, US3 18, US7 16, US2 13, US4 8, US6 17, US5 4, Polish 17.
+- Total tasks: 145. Per phase: Setup 7, Foundational 15, US1 32, US3 18, US7 16, US2 13, US4 8, US6 17, US5 4, Polish 15.
 - Never commit keys, `.index/`, the investigation password or any restricted content.
 - If implementation shows the spec is wrong, stop, propose the spec change and wait for approval (Principle I).
