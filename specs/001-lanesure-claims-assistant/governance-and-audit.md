@@ -11,7 +11,7 @@ This is an internal governance design for the hackathon system. It is not a regu
 | System | LaneSure Claims Assistant (`POST /ask`, demo page, admin audit views) |
 | Purpose | Answer questions from claims staff and customers about policy rules and claims, with cited sources and exact amounts |
 | Nature of output | **Information, not decisions.** It cannot approve, reject, change or pay anything (security-and-guardrails section 1) |
-| Users | Customer, claims executive, claims manager (callers); administrators (audit views, by admin token only) |
+| Users | Customer, claims executive, claims manager (callers); administrators (audit views, by administrator-type token only) |
 | Data used | Claims database (read-only), LaneSure documents, structured rate tables, garage events |
 | Data not used | Real customer data from outside the kit; nothing is sent for model training |
 | Models | A small set of language models through one gateway (OpenRouter): cheap, strong, backup. Identifiers and prices **TBD** until selection (task T122 in tasks.md) |
@@ -40,11 +40,12 @@ One **audit trail per request**, made of ordered **audit events** that share a `
 | 12 | `budget.event` | Warning at 80% of the day's cap, cap reached | spend_usd, cap_usd, day |
 | 13 | `validation.result` | After writing | checks_passed, failed_check, regenerated |
 | 14 | `response.sent` | Every response | route, refused, reason_code, latency_ms, source_ids, models_used, cost_usd |
-| 15 | `admin.access` | Any view of audit, log, usage or register data | endpoint, actor (admin token fingerprint), client_hash, success |
+| 15 | `admin.access` | Any view of audit, log, usage or register data | endpoint, actor (administrator name from the token), client_hash, success |
 | 16 | `system.config` | Service start and any configuration change | config_fingerprint, model chain ids, prompt versions, as_of_date, data_version, commit id; **never secrets** |
 | 17 | `ingest.run` | Each ingestion run | files_read, files_skipped (unchanged), files_unreadable, per-file hash |
 | 18 | `security.alert` | A threshold in section 7 is crossed | alert_type, caller_hash, window |
 | 19 | `chain.anchor` | First event of each day | previous day's chain head hash, event count |
+| 20 | `credential.check` | Every protected call | outcome, reason_code, token type, application name, hashed token id, source hash, user acted for; never the token |
 
 ### What is never recorded
 
@@ -54,7 +55,7 @@ Raw question text, raw answer text, retrieved passages, full phone numbers, emai
 
 - `caller_hash = HMAC-SHA256(LOG_SALT, user.id)` is stable, so "everything caller X did" is answerable, and it is not reversible from the log alone. An administrator computes the hash of a known user id with an admin-only lookup to find that person's trail.
 - `resource_ref` is the internal claim, policy or garage identifier the caller touched. Internal identifiers are kept so an auditor can answer "who looked at claim CL-26-xxxxxxx". They carry no customer name. A setting can hash them if the team decides they are too sensitive.
-- The role in the request is trusted (kit rule); the trail records the role as claimed.
+- The role is taken from the verified token ([api-security.md](./api-security.md)); for application tokens the trail records both the application and the user it acted for.
 
 ## 3. Model calls and consumption
 
@@ -104,10 +105,10 @@ The spend ledger (data-model 4.1) is the sum of the day's `model.call` costs. On
 | Actor | Access |
 |---|---|
 | Customer, executive, manager (callers) | None. They never see audit data, including about their own requests |
-| Administrator | `GET /audit/*` and `/logs` with the admin token held in the secret store |
+| Administrator | `GET /audit/*` and `/logs` with their own administrator-type token (named, revocable) |
 | Everyone | Each response carries an `X-Request-Id` header (the body is fixed by the kit contract and unchanged) so a user can quote it when reporting a problem |
 
-Every administrator view is itself an `admin.access` event, including failed token attempts. The token is one shared secret (a stated limitation, security-and-guardrails section 6).
+Every administrator view is itself an `admin.access` event, including failed token attempts. Each administrator token names its holder, so every view is attributable.
 
 ## 6. Risk register (internal)
 

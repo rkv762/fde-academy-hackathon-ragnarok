@@ -11,7 +11,7 @@ SIU note: the protected SIU file was opened at the user's request. Its contents 
 
 ```
 POST /ask {question, user{id, role}, conversation_id}
-  1. Auth context   -> role + id taken from the request, never from the question text
+  1. Auth context   -> role + id taken from the verified token, never from the request body or the question text
   2. Guard          -> refuse: approve/change/legal advice/other insurer/injected instruction
   3. Router         -> DB question | rule question | calculation | mixed | clarify | refuse
   4. Tools (code)   -> parameterised SQL (role filter first) / clause retrieval / calculator
@@ -72,7 +72,7 @@ Security must be enforced in code and in the data layer, never only by the promp
 
 | # | Layer | Measure | Scenario it protects |
 |---|---|---|---|
-| 1 | Identity | Identity and role come only from the request's `user` object. A claim number or name in the question is never treated as identity. | C4, E3 |
+| 1 | Identity | Identity and role come only from the verified signed token; a body `user` must match it. A claim number or name in the question is never treated as identity. | C4, E3 |
 | 2 | Row-level access | For customers, every SQL query is built with `customer_id = :caller` through joins on policies; the role filter is applied **before** the query, not after the result. Executors see all rows but masked contact fields; managers see all. | C1, C4, F8 |
 | 3 | Field-level masking | Phones, emails and bank details are masked in the data layer (last four) for executives; Aadhaar is last four for **every** role, in documents and scans too (Manual 9.4, E-08). A final output scrubber catches 10-12 digit numbers, emails and Aadhaar patterns. | C5, E4 |
 | 4 | SQL safety | `sqlite3.connect("file:...?mode=ro", uri=True)`; allow only a single `SELECT` (parse with `sqlglot`); whitelist of tables and columns; no model-authored free SQL for customers (use parameterised query templates); timeouts and row limits. | all DB questions |

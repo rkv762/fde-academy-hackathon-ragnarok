@@ -4,7 +4,7 @@
 
 - **Problem:** LaneSure's claims desk and customers cannot get a correct, cited answer to "how much will I be paid?" quickly. Of the 90 grievances in the claims database, 76 (84%) ask why the amount paid is lower than the garage bill, and 70 of 1,150 claims are sitting with a Claims Manager. The public FAQ and brochure are wrong on at least three points (NCB, cashless coverage, Zero Depreciation), and the right rule is spread over three policy wordings, a 17-section manual, 25 circulars and 50 weekly bulletins.
 
-- **Users and roles:** all three reach the assistant through `POST /ask` and are treated as already signed in.
+- **Users and roles:** all three reach the assistant through `POST /ask` and must present a signed authorisation token; their identity and role come from the token, never from the request body (see [api-security.md](specs/001-lanesure-claims-assistant/api-security.md)).
 
   | Role | May see | Never sees |
   |---|---|---|
@@ -43,7 +43,7 @@
   - Any write to the database, approvals or notifications.
   - Third-party liability claims (they go to the Legal Claims Unit).
   - Fine-tuning a model, GraphRAG or a multi-agent design.
-  - Real authentication: the role in the request is trusted, as the brief says.
+  - Password sign-in, single sign-on and multi-factor authentication: tokens are issued by an administrator tool standing in for LaneSure's sign-in service.
   - Languages beyond English and Hinglish text.
   - A polished mobile app. A simple web page with logs is enough.
   - Reading the damaged garage audit file; it is reported as unreadable.

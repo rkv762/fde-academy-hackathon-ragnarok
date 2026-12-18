@@ -20,7 +20,7 @@
 - **Context:** customers may see only their own claims, executives see masked contact details, managers see everything, nobody sees a full Aadhaar, and SIU findings are manager-only. The data also contains planted instructions in surveys, grievances and READMEs that try to override rules.
 - **Options:** (a) instruct the model in the system prompt; (b) filter the model's output afterwards; (c) apply the role in code: parameterised read-only queries with the caller's filter built in, masked columns, restricted documents excluded from the index for lower roles, plus a final output scrubber.
 - **Chosen because:** a prompt can be talked around, and filtering after the model has seen restricted text is too late. (c) fails closed: a leaked secret has to get past the query, the index filter and the scrubber. Retrieved text and free-text fields are always treated as untrusted data. Measured effect: **TBD** (leaks across the security test set under all three roles; target zero).
-- **Trade-off:** less flexible than letting the model write SQL freely, so some unusual questions will need a new query template; and the role in the request is trusted because the brief treats the user as already signed in.
+- **Trade-off:** less flexible than letting the model write SQL freely, so some unusual questions will need a new query template; and tokens come from an administrator tool rather than a real sign-in service, so whoever holds the private signing key can mint any role; the key stays off the service and out of Git.
 - **Revisit when:** a real identity provider is added, or customers need questions our query templates cannot express.
 
 ## Decision 4: Use the paid OpenRouter key with a cheap-model-first chain and a spend cap

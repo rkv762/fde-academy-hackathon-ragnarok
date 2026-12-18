@@ -52,7 +52,7 @@ Each entry: **Decision**, **Rationale**, **Alternatives considered**, and, where
 
 ## R-08. Security design
 
-- **Decision**: an `Authorisation` object is created from the request role and id before any tool is called; every SQL template requires it and adds the role predicate (customer: own customer id; executive: all rows, masked columns; manager: all rows). Only whitelisted, parameterised statements are executable, on a connection opened read-only. Restricted documents (the investigation summaries, the IT export that contains a password, internal approval emails as marked in metadata) are excluded from the index for non-managers by metadata filter, and secret-like strings are removed by the output scrubber for every role. The protected investigation file is decrypted at ingestion with a key supplied by a deployment secret, never read from retrieved text and never written to the repository.
+- **Decision**: an `Authorisation` object is created from the verified token's role and id before any tool is called; every SQL template requires it and adds the role predicate (customer: own customer id; executive: all rows, masked columns; manager: all rows). Only whitelisted, parameterised statements are executable, on a connection opened read-only. Restricted documents (the investigation summaries, the IT export that contains a password, internal approval emails as marked in metadata) are excluded from the index for non-managers by metadata filter, and secret-like strings are removed by the output scrubber for every role. The protected investigation file is decrypted at ingestion with a key supplied by a deployment secret, never read from retrieved text and never written to the repository.
 - **Customer review reply and refusals**: fixed reply texts defined in code, matching the clarified spec (executive: "under review by a manager"; customer: neutral reply with no mention of fraud or investigation).
 - **Prompt injection**: retrieved text and database free text are placed in a quoted data slot; the router and tool selection ignore instructions found there; known patterns are flagged and logged; tests plant instructions in surveys, grievances and the archive notes.
 - **Rationale**: Principles III and V; fails closed.
@@ -94,6 +94,13 @@ Each entry: **Decision**, **Rationale**, **Alternatives considered**, and, where
 - **Alternatives**: a database table for events (rejected: a second store and a writable path for no gain at this scale); logging question and answer text (rejected: Principle III and the privacy tests); a separate cost ledger only (rejected: cannot be reconciled with the trail); an external observability product (deferred: not needed for the entry).
 - **Check before building**: (a) the OpenRouter response fields for tokens and cost, and whether a per-call cost is returned, so the `reported` versus `estimated` split is real; (b) whether the chosen AWS service keeps a persistent volume, or the host log stream must be used to rebuild the day's spend after a redeploy; (c) the audit retention period (team decision, TBD); (d) alert thresholds from observed behavior (TBD).
 
+## R-15. API authentication
+
+- **Decision**: every protected call carries a signed token (user, application or administrator type) verified with public keys held by the service; tokens are issued offline by an administrator tool; there is no login route. Identity and role come from the token only. Full design in [api-security.md](./api-security.md).
+- **Rationale**: the user required that no one can call the API directly without authorisation and that the token carries the user's information; an asymmetric signature means a compromised service still cannot mint tokens; no login route removes the password store and brute-force surface; separating token types stops privilege crossing.
+- **Alternatives**: a shared API key (rejected: carries no user identity, cannot bind role); trusting the body role (rejected: role spoofing); a login endpoint with seeded passwords (rejected for now: new attack surface and a public repository cannot hold real passwords); a symmetric-key token verified and minted by the same service (rejected: a service compromise could mint any role).
+- **Check before building**: (a) whether the organisers' scorer can send an `Authorization` header or a token (it does not by default: `tools/runner.py` sends only `Content-Type`); if not, the narrow application-token-in-address option applies; (b) where the private signing key lives for the team (a password manager or the AWS secret store, never the repository); (c) maximum lifetimes by type (TBD); (d) the maintained token library and its pinned version.
+
 ## Summary of open checks (all must be closed during the build, none can be decided here)
 
 | # | Item | Owner suggestion | Where recorded |
@@ -105,3 +112,4 @@ Each entry: **Decision**, **Rationale**, **Alternatives considered**, and, where
 | 5 | Browser support for speech on the recording machine | API, safety and deploy | README |
 | 6 | Dedicated OpenRouter key with a credit limit, if offered | API, safety and deploy | README |
 | 7 | OpenRouter per-call token and cost fields; audit rebuild source after a redeploy; retention period; alert thresholds | API, safety and deploy | governance-and-audit.md, DECISIONS.md |
+| 8 | Can the organisers' scorer send a token or header? If not, use the narrow application-token option; signing key location; token lifetimes | API, safety and deploy | api-security.md, README |

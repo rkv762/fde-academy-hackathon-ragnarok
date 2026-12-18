@@ -64,7 +64,7 @@ Retrieval is built **in measured stages** (Principle VI): BM25 plus metadata fil
 
 ## Roles and Permissions
 
-Three roles, all trusted from the request (the kit treats the caller as already signed in). Full matrix, fixed reply texts and the six-layer reason why **no role can approve or change anything** are in [security-and-guardrails.md](./security-and-guardrails.md) section 1.
+Three roles, taken from the verified authorisation token (see API Security below), never from the request body. Full matrix, fixed reply texts and the six-layer reason why **no role can approve or change anything** are in [security-and-guardrails.md](./security-and-guardrails.md) section 1.
 
 | Capability | Customer | Claims executive | Claims manager |
 |---|---|---|---|
@@ -83,11 +83,11 @@ Three roles, all trusted from the request (the kit treats the caller as already 
 
 The full list of twelve isolation measures and the seventeen-item threat model (with the test that proves each) is in [security-and-guardrails.md](./security-and-guardrails.md) sections 2 and 3. Headlines:
 
-- **One user cannot see another's data**: identity comes from the request, never from text; an object-level ownership check runs before any fetch; every SQL template requires the authorisation object and adds the owner predicate; claim-specific documents (letters, chats, notes, transcripts, recordings) carry a subject and are hidden from other customers; "not yours" and "not found" produce the same reply; executive contact data is masked at the data layer; conversation state is owner-bound and re-checked when the claim changes; the request cache is scoped; logs hold no text.
+- **One user cannot see another's data**: identity comes from the verified token, never from the request body or text; an object-level ownership check runs before any fetch; every SQL template requires the authorisation object and adds the owner predicate; claim-specific documents (letters, chats, notes, transcripts, recordings) carry a subject and are hidden from other customers; "not yours" and "not found" produce the same reply; executive contact data is masked at the data layer; conversation state is owner-bound and re-checked when the claim changes; the request cache is scoped; logs hold no text.
 - **Prompt injection**: instructions found in documents, remarks or grievances are data in a quoted slot; permissions and tools are chosen by code; attempts are flagged and logged.
 - **Secrets**: keys only in the host's secret store; the investigation file key and the password in the IT export never reach any answer; a scrubber runs for every role.
 - **Cost and abuse**: input size limit, per-caller rate limit, 60-second deadline, US$5 daily ledger.
-- **Residual risk, stated openly**: the role in the request is trusted (kit rule); production would use signed tokens.
+- **Residual risk, stated openly**: tokens are issued by an administrator-run tool standing in for LaneSure's sign-in service; the kit's scorer sends no token, which is an open item (api-security.md section 9).
 
 ## Architecture
 
@@ -124,6 +124,22 @@ Layered and **fail closed** (a check that cannot run ends the request with a saf
 | Validation | Amounts equal computed values; every source was used; scrubber for phone, email, Aadhaar, secrets, restricted content |
 | Operations | US$5 daily ledger with the clarified behavior at the cap, scoped cache, model fallback, redacted logs |
 
+## API Security
+
+Full design in [api-security.md](./api-security.md); claims in data-model 3.5; routes and 401/403/429 in the OpenAPI contract.
+
+| Question | Answer |
+|---|---|
+| Who may call? | Only callers with a signed authorisation token. No token or a bad token gets the same generic 401 before the body is read, with no data read and no model call |
+| Where does identity come from? | The verified token (id, role, type). A body `user` must match; a mismatch is 403 |
+| Token kinds | `user` (own identity), `application` (acts only for an allow-listed set of roles or users, used by the demo page and scorer runner), `administrator` (audit and log routes only). None can stand in for another |
+| How are tokens made? | Offline by `python -m lanesure.auth.issue`, signed with a private key held outside the repository and the service. The service holds public keys only. No login route exists |
+| Revocation and rotation | A revocation file (token id, application, key id) reloaded without restart; keys rotate by key id |
+| Transport | HTTPS only, no wildcard cross-origin access, protective headers, size and method limits, rate limits, failed-attempt throttling |
+| Audit link | Every check writes a `credential.check` event with the token type, application name, hashed token id and the user acted for; never the token |
+| Library | A maintained token library with the algorithm pinned; no custom cryptography |
+| Open item | The kit's `tools/runner.py` sends no token; reconciliation options are in api-security.md section 9 |
+
 ## AI Governance and Audit
 
 Full design in [governance-and-audit.md](./governance-and-audit.md); data in data-model sections 4.4 to 4.7; routes in the OpenAPI contract. Summary:
@@ -134,7 +150,7 @@ Full design in [governance-and-audit.md](./governance-and-audit.md); data in dat
 | Who is recorded? | Callers as an HMAC of their id plus the claimed role; administrators as a token fingerprint. No raw question or answer text, no personal data, no secrets |
 | Model calls and consumption | One record per call: model, purpose, prompt version, tokens in and out, cost (reported or estimated), latency, status, retry and fallback. A usage report by day, model, route and role, with cost per answer, rules-only and cache-hit share, fallback use and spend against the US$5 cap |
 | Can it be trusted? | Each event is hash-chained to the previous one and written to a file and to the host log stream; `/audit/verify` finds the first break. Tamper-evident, not tamper-proof (stated openly) |
-| Who may see it? | The administrator only, behind the admin token; every view is itself recorded; callers get only an `X-Request-Id` header |
+| Who may see it? | The administrator only, behind an administrator-type token; every view is itself recorded; callers get only an `X-Request-Id` header |
 | Cost control link | The spend ledger is derived from the `model.call` events and rebuilt after a restart, so the cap is not reset |
 | Governance | AI system inventory, model and prompt register with hashes, change control, risk register (scores TBD), alert thresholds (TBD), incident steps |
 
@@ -147,6 +163,7 @@ specs/001-lanesure-claims-assistant/
 ├── spec.md
 ├── plan.md              # this file
 ├── research.md          # Phase 0: decisions, rationale, alternatives, open checks
+├── api-security.md      # token types and claims, verification order, route matrix, transport controls, kit-scorer compatibility
 ├── governance-and-audit.md  # AI inventory, audit events, model-call and cost records, integrity, risk register, change control
 ├── data-model.md        # Phase 1: entities, metadata schema, state, ledger, log record
 ├── architecture.md      # diagrams: context, components, sequences, access flow, ingestion, deployment
@@ -174,6 +191,11 @@ app/
 │   ├── guard.py              # request validation, injection and intent screens, refusal replies
 │   ├── router.py             # rules first, cheap model for the rest; Hinglish normalisation
 │   ├── state.py              # conversation state, access re-check on resource change
+│   ├── auth/
+│   │   ├── tokens.py         # verification: pinned algorithm, keys by id, issuer, audience, expiry, type, scope
+│   │   ├── issue.py          # administrator CLI that issues and revokes tokens (private key never on the service)
+│   │   ├── revocation.py     # reloadable revocation list
+│   │   └── limits.py         # failed-attempt throttle per source and credential
 │   ├── security/
 │   │   ├── access.py         # role policy, Authorisation object, record predicates
 │   │   ├── masking.py        # phone, email, Aadhaar masking; output scrubber; secret patterns

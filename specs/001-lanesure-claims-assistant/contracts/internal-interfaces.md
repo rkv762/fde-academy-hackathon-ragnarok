@@ -16,7 +16,7 @@ Owner suggestions follow [TEAM.md](../../../TEAM.md) (provisional).
 
 - **In**: request role and user id.
 - **Out**: an `Authorisation` object (data-model 3.1) or a refusal if the role or id is unusable.
-- **Rules**: customer id comes from the request, never from text in the question; executive masks phone and email; every role masks Aadhaar; restricted content only for managers; `can_write` is always false.
+- **Rules**: customer id comes from the verified token, never from the request body or text in the question; executive masks phone and email; every role masks Aadhaar; restricted content only for managers; `can_write` is always false.
 - **Test seam**: a table of (role, target) pairs that must be allowed, masked or denied, run without any model.
 
 ## 3. Claims tools (Data, access control and calculation)
@@ -63,10 +63,16 @@ Owner suggestions follow [TEAM.md](../../../TEAM.md) (provisional).
 
 - **In**: every stage of the pipeline calls `audit.emit(event_type, outcome, reason_code, resource, detail)` through a request context that carries the `request_id`, `caller_hash` and role; the model client calls it for every `model.call` and `budget.event`.
 - **Out**: hash-chained audit events (data-model 4.4) to a daily append-only file and to standard output; the request summary line (data-model 4.3) from `response.sent`; `X-Request-Id` on every `/ask` response.
-- **Admin reads**: `/logs`, `/audit/events`, `/audit/requests/{id}`, `/audit/usage`, `/audit/verify`, `/audit/register`, all behind the admin token and each recorded as `admin.access`.
+- **Admin reads**: `/logs`, `/audit/events`, `/audit/requests/{id}`, `/audit/usage`, `/audit/verify`, `/audit/register`, all behind an administrator-type token and each recorded as `admin.access`.
 - **Rules**: never the question or answer text in the deployed service; if neither the file nor the standard-output write succeeds, data-bearing answers fail closed with a safe reply; the spend ledger is rebuilt from `model.call` events at start-up; audit emit calls must not change any answer.
 
 ## 10. Evaluation harness (shared)
 
 - Runs `tools/runner.py` and `tools/score.py` for the kit set and the same pair of files from `eval/` for held-out questions.
 - Writes measured results to EVALUATION.md only after a real run; unmeasured cells stay TBD.
+
+## 11. Authentication (API, safety and deploy)
+
+- **In**: the `Authorization` header and the raw request.
+- **Out**: a verified `Credential` (data-model 3.5) or a generic 401; for applications, the asserted user checked against `Credential.act_for`; the `Authorisation` (3.1) built from it.
+- **Rules**: runs before the body is parsed; pinned algorithm and known key id; issuer, audience, expiry, type, scope and revocation checked; failures return one identical reply and are recorded with a reason code; the service never holds a private signing key; tokens are never logged.

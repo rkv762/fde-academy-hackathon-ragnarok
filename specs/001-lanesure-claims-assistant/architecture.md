@@ -34,9 +34,10 @@ flowchart TB
     subgraph CH["Channels"]
         UI["Demo page: text and browser voice"]
         API["POST /ask  (kit contract)"]
-        LOGV["GET /logs  (admin token)"]
+        LOGV["GET /audit/*, /logs  (administrator token)"]
     end
     subgraph EDGE["Edge guardrails"]
+        AUTHN["Token check: signature, issuer, audience,<br/>expiry, type, scope, revocation;<br/>body identity must match token"]
         VAL["Schema and size checks<br/>role must be known"]
         RATE["Per-caller rate limit"]
         DEAD["60 s deadline"]
@@ -70,7 +71,7 @@ flowchart TB
     end
     OBS["Audit and governance<br/>hash-chained events, model-call and cost records, usage, register, alerts"]
     UI --> API
-    API --> VAL --> RATE --> DEAD --> INJ --> INTENT --> AUTHZ
+    API --> AUTHN --> VAL --> RATE --> DEAD --> INJ --> INTENT --> AUTHZ
     AUTHZ --> STATE --> ROUTE
     ROUTE --> SQL
     ROUTE --> CALC
@@ -115,6 +116,30 @@ sequenceDiagram
     V->>V: sources match, amount equals computed value, no leaks
     V->>API: answer, value, sources, refused false
     API->>U: reply (one redacted log line written)
+```
+
+## 3a. Request sequence: token check before anything else
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant I as Issuer tool (offline, private key)
+    participant U as Caller or application
+    participant API as /ask
+    participant V as Token check
+    participant A as Audit trail
+    I-->>U: signed token (id, role, type, expiry, audience)
+    U->>API: POST /ask with Authorization: Bearer token
+    API->>V: verify signature, issuer, audience, expiry, type, scope, revocation
+    alt invalid or missing
+        V->>A: credential.check (reason code, hashed token id)
+        V-->>U: 401 generic, body never read
+    else valid
+        V->>API: identity and role from the token
+        API->>API: body user must match token (or be within the application's allow-list)
+        API->>A: credential.check ok
+        API-->>U: answer (pipeline continues)
+    end
 ```
 
 ## 4. Request sequence: a customer asks about someone else's claim
@@ -223,7 +248,7 @@ flowchart LR
     J["Judges and team browsers"] -->|HTTPS| LB["Managed HTTPS front"]
     LB --> CT["Container, 1 instance<br/>app + index + ledger file"]
     CT -->|egress| OR["OpenRouter"]
-    CT --> SM["Secret store:<br/>model key, admin token,<br/>investigation file key"]
+    CT --> SM["Secret store:<br/>model key, investigation file key,<br/>public verification keys, revocation list"]
     CT --> CW["Log service:<br/>redacted JSON lines"]
     CT --> RO[("Claims DB, read-only copy<br/>in the image")]
     REG["Private image registry"] --> CT
@@ -244,7 +269,7 @@ flowchart LR
     F --> U["Usage summary<br/>by day, model, route, role"]
     F --> L["Spend ledger<br/>rebuilt at start"]
     F --> A["Alerts<br/>denial burst, injection spike,<br/>fallback use, cap approaching"]
-    ADM(["Administrator<br/>admin token"]) --> R["/audit/events, /audit/requests/id,<br/>/audit/usage, /audit/verify, /audit/register"]
+    ADM(["Administrator<br/>administrator token"]) --> R["/audit/events, /audit/requests/id,<br/>/audit/usage, /audit/verify, /audit/register"]
     R --> F
     R --> ACC["admin.access event<br/>(also on failed attempts)"]
     ACC --> CH
@@ -289,7 +314,7 @@ The model is never the security boundary, the calculator, or the source of truth
 
 | Component | Spec requirements | Constitution principle |
 |---|---|---|
-| Edge and input guardrails | FR-019, FR-020, FR-025, FR-031 | III, V |
+| Edge and input guardrails (token check, limits) | FR-019, FR-020, FR-025, FR-031, FR-042 to FR-051 | III, V |
 | Authorisation and state | FR-014 to FR-016, FR-021 | III |
 | Capabilities | FR-002, FR-006, FR-011 to FR-013 | II, IV |
 | Retriever and ingestion | FR-003 to FR-010, FR-029 | IV |

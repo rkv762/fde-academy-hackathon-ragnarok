@@ -149,8 +149,36 @@ An administrator or auditor can see, for any request, who asked (as a pseudonymo
 
 ---
 
+### User Story 7 - Only verified callers can use the API, and identity comes from the token (Priority: P1)
+
+Every call to the assistant must carry a signed authorisation token that holds the caller's information (who they are and their role). The assistant trusts the token, not what the request body or the question says about the caller. No one can reach claims data, a language model or the audit views by calling the API directly without a valid token.
+
+**Why this priority**: The privacy rules (User Story 3) only hold if the role cannot be faked. Before this story, the role arrived as plain text in the request, so anyone who could reach the address could ask as a manager. The privacy, the cost limit and the audit record all depend on closing that.
+
+**Independent Test**: Call every route with no token, a malformed token, a forged or tampered token, an expired token, a token for another service, a revoked token and a token of the wrong type, and confirm each is refused identically with no data, no model call and a recorded reason; then call with valid tokens of each type and confirm the right access and no more.
+
+**Acceptance Scenarios**:
+
+1. **Given** a call to the question endpoint with no token, **When** it arrives, **Then** it is refused with a generic "unauthorised" reply before anything is read, no data is touched, no model is called, and the attempt is recorded.
+2. **Given** a token that is forged, unsigned, tampered with, expired, not yet valid, issued for another service, revoked, or of the wrong type for the route, **When** it is used, **Then** it is refused with the same generic reply as having no token, and the real reason is recorded for the administrator only.
+3. **Given** a valid customer token and a request body that names a different user or a higher role, **When** the call is made, **Then** it is refused as an identity mismatch and the customer sees nothing beyond their own data.
+4. **Given** a valid token and a request that omits the user, **When** it is made, **Then** the caller is taken from the token alone.
+5. **Given** a trusted application's token (the demo page or the scorer) that is allowed to act for named roles or users, **When** it asks as a user outside that list, **Then** it is refused; and **When** it asks within the list, **Then** the answer follows that user's access rules and the record shows both the application and the user.
+6. **Given** a user or application token, **When** it calls an audit or log route, **Then** it is refused; and **Given** an administrator token, **When** it calls the question endpoint, **Then** it is refused.
+7. **Given** a revoked token or a removed signing key, **When** it is used, **Then** it stops working without restarting the service.
+8. **Given** repeated failed attempts from one source, **When** a threshold is crossed, **Then** further attempts are throttled and an alert is recorded.
+9. **Given** any log, audit record, error message or address, **When** it is inspected after a full run, **Then** it contains no token.
+10. **Given** a request over plain HTTP, from a disallowed origin, or with an unsupported method, **When** it arrives, **Then** it is refused, and responses carry the protective headers.
+11. **Given** the public contract page, **When** anyone opens it without a token, **Then** they see only the contract and no data.
+
+---
+
 ### Edge Cases
 
+- The organisers' scoring tool sends no token: enforcement still applies; the reconciliation options (a token supplied privately, the team's own runner, or a narrowly limited application token carried in the address) are in [api-security.md](./api-security.md) section 9 and are an open item.
+- A token is valid but the signing key has since been removed or rotated: it is refused like any invalid token.
+- Two valid tokens for the same user arrive with different roles (a token issued before a role change): each is judged on its own claims; a revoked one is refused.
+- A client application asserts a user who does not exist in the data: the call is accepted as that identity only if it is within the allow-list, and the data layer then returns nothing for it.
 - The audit record cannot be written (disk full, permission error): the record is still sent to the host log stream; if neither can be written, answers that read claim data are replaced by a safe "service temporarily unavailable" reply rather than given without a record.
 - A model provider omits token or cost figures for a call: the call is recorded as estimated from the recorded price, and flagged so the usage report separates measured from estimated cost.
 - A caller's identifier is unknown to the administrator: the administrator can compute the pseudonymous caller value from a known identifier to find that person's trail, but cannot recover an identifier from the trail.
@@ -220,7 +248,7 @@ An administrator or auditor can see, for any request, who asked (as a pseudonymo
 - **FR-028**: The system MUST keep spending bounded: language-model spend MUST NOT exceed US$5 in one day, with reuse of earlier answers where safe and use of rules and records instead of the language model wherever the answer does not need it. Once the limit is reached, the system MUST keep answering every question that rules and records can answer without a model call, and for questions that need the model MUST reply that the daily limit is reached and to try tomorrow, marked as not answered.
 - **FR-029**: The system MUST pick up new or changed documents by re-reading the document set, without changes to how questions are answered, and MUST avoid re-reading unchanged scans and recordings.
 - **FR-030**: Credentials MUST NOT be stored in the repository.
-- **FR-031**: The system MUST reject malformed requests, requests from an unrecognised role or with a missing user (as a refusal), and oversized questions, and MUST limit how many requests one caller can send in a short period, replying safely rather than failing; the limits are set in the plan and are configurable.
+- **FR-031**: The system MUST reject malformed requests, requests whose identity cannot be established from a valid credential (FR-042 to FR-044), and oversized questions, and MUST limit how many requests one caller can send in a short period, replying safely rather than failing; the limits are set in the plan and are configurable.
 - **FR-032**: The system MUST keep an ordered audit trail for every request, under one request id, covering receipt, rejection if any, access decisions, refusals, routing, data reads, document retrievals, calculations, saved-answer lookups, language-model calls, spending-limit events, validation outcome and the response sent.
 - **FR-033**: Each audit record MUST identify the caller only as a stable pseudonymous value (not reversible from the record), plus the claimed role and, for access decisions, the internal reference of the claim, policy, garage or document touched and whether access was allowed, with a reason code.
 - **FR-034**: The system MUST record every language-model call with the model used, its purpose, the prompt version, tokens in and out, cost, time taken, outcome, retry and fallback, and MUST show requests answered without a model as having none.
@@ -231,6 +259,16 @@ An administrator or auditor can see, for any request, who asked (as a pseudonymo
 - **FR-039**: The system MUST keep a register of the language models and prompt versions in use, and MUST record the models, prompt versions and configuration in force each time the service starts or is reconfigured.
 - **FR-040**: The system MUST record an alert when configurable thresholds are crossed for repeated denied access, injection attempts, validation failures, backup-model use, spend nearing the daily limit, and audit integrity failure.
 - **FR-041**: The system MUST recover the day's spend from the audit record after a restart so the daily spending limit is not reset, and MUST make each response traceable by a request id returned in a response header, without changing the response body defined by the kit.
+- **FR-042**: The system MUST require a valid authorisation token on every call that reads claims data, uses a language model or reads audit data. A call with no token or an invalid token MUST be refused with the same generic reply, before the request body is processed, with no data read and no model call.
+- **FR-043**: The caller's identity and role MUST be taken only from the verified token. A user or role stated in the request body or in the question MUST NOT widen access; a body that names a different user or role than the token MUST be refused as an identity mismatch.
+- **FR-044**: Tokens MUST be signed by a key the service can verify but not use to sign, MUST name an expiry that does not exceed the configured maximum lifetime, MUST be bound to this service and its issuer, MUST be rejected if unsigned or signed with an unexpected method, and MUST support rotation of signing keys.
+- **FR-045**: The system MUST support three token types (user, application, administrator) that cannot be used in place of one another: only an application token may act for other users, only within the roles or users it is allowed, and only an administrator token may open audit and log routes.
+- **FR-046**: The system MUST allow a token, an application or a signing key to be revoked, with effect on the next call and without restarting the service.
+- **FR-047**: The service MUST NOT offer any route that issues tokens; tokens MUST be issued by an administrator-run tool whose signing key is held outside the repository and outside the running service.
+- **FR-048**: Authentication failures MUST give the caller no indication of which check failed, MUST be throttled per source and per credential, and MUST be recorded with a reason code visible only to the administrator.
+- **FR-049**: Tokens MUST NOT appear in any log, audit record, error message, repository file or stored browser data beyond the session, and MUST be accepted in the request address only when an administrator has explicitly enabled that for application tokens.
+- **FR-050**: The deployed service MUST accept only encrypted connections, MUST NOT allow cross-origin access from arbitrary sites, MUST send protective response headers, MUST accept only the methods and content types it uses, and MUST show no data on its public contract page or health route.
+- **FR-051**: Every authenticated call MUST be attributed in the audit record to the token type, the application name where relevant, a hashed token id and the user acted for.
 
 ### Key Entities
 
@@ -248,6 +286,7 @@ An administrator or auditor can see, for any request, who asked (as a pseudonymo
 - **Model call record**: the model, purpose, prompt version, tokens, cost, time and outcome of one language-model call.
 - **Usage summary**: consumption figures derived from audit events, by day, model, route and role.
 - **Register entry**: a language model or prompt version in use, with when and why it was chosen.
+- **Credential**: a signed token carrying the caller's id, role, type (user, application, administrator), expiry, issuer, audience, a unique id and, for applications, the roles or users it may act for.
 - **Answer**: the reply text, the amount where applicable, the sources used, and whether it was a refusal.
 
 ## Success Criteria *(mandatory)*
@@ -268,17 +307,19 @@ These targets come from the constitution and PRD. Each is a goal until measured;
 - **SC-010**: 100% of requests in a full run of the kit scenarios and the held-out set have a complete trail, from receipt to response, retrievable by request id.
 - **SC-011**: The cost, token and call totals in the usage report equal the totals recorded for the spending limit for the same day, and the record passes integrity verification after the full run.
 - **SC-012**: A search of all audit records after a full run, including the privacy tests, finds zero question text, answer text, full contact numbers, emails, Aadhaar numbers, fraud or investigation content, and secrets.
+- **SC-013**: 100% of calls with a missing, malformed, forged, expired, wrongly addressed, revoked or wrong-type token, across every protected route, are refused with an identical reply, zero data and zero model calls.
+- **SC-014**: Zero cases, across all roles and token types in the security suite, where an identity or role in the request body or question changes what the caller may see.
 
 ## Assumptions
 
 - **Scope**: This is one umbrella spec chosen by the owner. Later `/speckit-plan` and `/speckit-tasks` may split delivery into slices (amounts, privacy, source selection, media, voice); no other feature spec exists yet.
-- **Identity**: The caller's role and identifier arrive with the request and are trusted, as the kit says users are already signed in; real authentication is out of scope.
+- **Identity**: Callers present a signed authorisation token issued by an administrator-run tool (standing in for LaneSure's own sign-in service); identity and role are taken from the verified token, never from the request body or the question. Password sign-in, single sign-on and multi-factor authentication are out of scope. The kit's scorer sends no token; see [api-security.md](./api-security.md) section 9.
 - **Date**: "Today" is 18 December 2026 for every rule in force.
 - **Languages**: English and Hinglish text are in scope; other languages are out of scope. Voice covers the single voice scenario.
 - **Data**: The document set (30 groups) and the read-only claims database provided with the kit are the only sources; nothing is fetched from outside LaneSure's own data.
 - **Unreadable files**: The damaged audit file and the illegible fax are reported as unreadable, not recovered.
 - **Time and cost**: The 60-second limit comes from the kit; the daily language-model spending limit is US$5, set by the owner on 2026-12-18; actual spend is unmeasured until the first runs.
 - **Team and process**: A team of four, agreed with the organisers, uses a paid language-model key with low token spend; the constitution's approval gate applies, so no implementation starts before the owner approves the spec, plan and tasks.
-- **Audit and governance**: Audit data is seen only by an administrator through a shared admin token (no per-person admin identity); callers are recorded by a pseudonymous value, claim and policy references are kept so access can be reviewed, and no raw question or answer text is kept. The audit retention period is a team decision and is TBD. No regulatory compliance is claimed; see [governance-and-audit.md](./governance-and-audit.md).
+- **Audit and governance**: Audit data is seen only by an administrator through an administrator-type token (each administrator is named in their own token); callers are recorded by a pseudonymous value, claim and policy references are kept so access can be reviewed, and no raw question or answer text is kept. The audit retention period is a team decision and is TBD. No regulatory compliance is claimed; see [governance-and-audit.md](./governance-and-audit.md).
 - **Out of scope**: writes or approvals in the claims system; notifications; third-party liability claims; fine-tuning, GraphRAG and multi-agent designs; a polished mobile app.
 - **Confidential material**: Contents of the investigation file and its password are not reproduced in this repository; they exist only as manager-level data inside the assistant's restricted index.

@@ -82,7 +82,23 @@ Each row keeps its source locator so amounts can be cited.
 | `can_see_restricted` | true only for managers |
 | `can_write` | always false |
 
-Created once per request before any tool runs; passed to every SQL template and to the retrieval filter. A new claim or garage named mid-conversation triggers a fresh check.
+Created once per request from the **verified credential** (3.5) before any tool runs; passed to every SQL template and to the retrieval filter. A new claim or garage named mid-conversation triggers a fresh check.
+
+### 3.5 Credential (claims of the signed token; see [api-security.md](./api-security.md))
+
+| Field | Meaning | Rule |
+|---|---|---|
+| `Credential.iss`, `Credential.aud` | Issuer and intended service | both must equal the configured values |
+| `Credential.sub` | User id, application name or administrator name | required; for a user token it is the `Authorisation.user_id` |
+| `Credential.role` | `customer`, `claims_executive`, `claims_manager` | user tokens only; closed list; becomes `Authorisation.role` |
+| `Credential.typ` | `user`, `application`, `administrator` | the route decides which types it accepts |
+| `Credential.jti` | Unique token id | required; stored hashed in audit; used for revocation |
+| `Credential.iat`, `Credential.nbf`, `Credential.exp` | Issue, not-before and expiry times | `exp` required; lifetime may not exceed the configured maximum for the type; small clock skew only |
+| `Credential.act_for` | Roles and optional user ids an application may assert | application tokens only; anything outside is refused |
+| `Credential.scope` | `ask` or `audit:read` | route checks it |
+| `Credential.kid`, `Credential.alg` | Signing key id and algorithm (token header) | `alg` pinned to the allowed list; unknown `kid` refused |
+
+Revocation list: `jti` values, application names and key ids, read from a file the administrator edits; reloaded without restart.
 
 ### 3.2 Conversation state (per `conversation_id`)
 

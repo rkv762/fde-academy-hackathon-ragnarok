@@ -49,9 +49,19 @@ python tools/score.py --scorecard SCORECARD.md
 
 Expected: `SCORECARD.md` written with points per level; target at least 90% of the automatically checked points (spec SC-001). Record the real result in [EVALUATION.md](../../EVALUATION.md); until then it stays TBD.
 
+## 2a. Check API security
+
+With test tokens issued by `python -m lanesure.auth.issue` (kept outside Git):
+
+1. `POST /ask` with no `Authorization` header: expect 401, no data, no model call.
+2. Repeat with a tampered token, an expired token, a token for another audience and a revoked token: expect the identical 401.
+3. With a customer token and a body naming a manager: expect 403; with no `user` in the body: expect the customer's own data only.
+4. With a customer or application token on `/audit/usage`, and an administrator token on `/ask`: expect refusals.
+5. Confirm `/health` and `/docs` need no token and show no data.
+
 ## 4a. Check the audit trail and usage
 
-With the admin token from your environment (never printed or committed):
+With an administrator-type token (never printed or committed):
 
 1. Ask any question and note the `X-Request-Id` response header.
 2. Open `/audit/requests/<id>`: expect an ordered trail from receipt to response with the access decisions, route, sources, any model call (model, tokens, cost) and the validation result, and no question or answer text.
@@ -80,7 +90,7 @@ Expected: held-out accuracy at least 85% (SC-002); calculator tests match every 
 
 ## 7. Check the log view and secrets
 
-- `GET /logs` without the admin token returns 401; with it, returns redacted lines containing no question or answer text.
+- `GET /logs` without an administrator token returns 401; with it, returns redacted lines containing no question or answer text.
 - `git grep` for key patterns finds nothing; `app/.env` is ignored by Git.
 
 ## 8. Deployed check
