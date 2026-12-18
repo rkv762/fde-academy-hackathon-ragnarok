@@ -93,3 +93,14 @@ def api_client(tmp_path, monkeypatch):
     app = create_app(verifier=verifier)
     with TestClient(app) as client:
         yield client
+
+
+@pytest.fixture(scope="session")
+def built_index():
+    """Build the public index once per test run (OCR and speech results are cached by file hash)."""
+    from pathlib import Path
+
+    from lanesure.ingest.run import build
+
+    root = Path(__file__).resolve().parents[1]
+    return build(root / "data" / "documents", root / ".index", protected=False)
