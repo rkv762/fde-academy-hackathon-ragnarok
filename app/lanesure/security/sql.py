@@ -66,6 +66,13 @@ TEMPLATES: dict[str, Template] = {
     "count_claims_by_status": Template(
         "SELECT COUNT(*) AS n FROM claims c JOIN policies p ON p.policy_no = c.policy_no "
         f"WHERE c.status = :status AND {_SCOPE}"),
+    "count_claims_by_status_city": Template(
+        "SELECT COUNT(*) AS n FROM claims c JOIN policies p ON p.policy_no = c.policy_no "
+        f"WHERE c.status = :status AND c.loss_city = :city AND {_SCOPE}"),
+    "surveys_for_claim": Template(
+        "SELECT s.* FROM surveys s JOIN claims c ON c.claim_no = s.claim_no "
+        f"JOIN policies p ON p.policy_no = c.policy_no WHERE s.claim_no = :claim_no AND {_SCOPE} ORDER BY s.survey_date",
+        untrusted=("remarks",)),
     "garage_by_id": Template("SELECT g.* FROM garages g WHERE g.garage_id = :garage_id", scoped=False),
 }
 

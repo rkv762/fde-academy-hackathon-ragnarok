@@ -1,0 +1,47 @@
+"""Claim, policy, payment and survey lookups (T043). Every call goes through the whitelisted, role-scoped templates of
+security/sql.py with the caller's Authorisation; a row the caller may not see is simply not returned, so a denied claim
+and a claim that does not exist look the same."""
+from __future__ import annotations
+
+import sqlite3
+
+from ..security import sql
+from ..security.access import Authorisation
+
+
+class ClaimTools:
+    def __init__(self, conn: sqlite3.Connection, auth: Authorisation):
+        self.conn, self.auth = conn, auth
+
+    def _one(self, name: str, **params) -> dict | None:
+        rows = sql.run(self.conn, self.auth, name, params).rows
+        return rows[0] if rows else None
+
+    def claim(self, claim_no: str) -> dict | None:
+        return self._one("claim_by_no", claim_no=claim_no)
+
+    def claims_for_customer(self, customer_id: str) -> list[dict]:
+        return sql.run(self.conn, self.auth, "claims_for_customer", {"customer_id": customer_id}).rows
+
+    def policy(self, policy_no: str) -> dict | None:
+        return self._one("policy_by_no", policy_no=policy_no)
+
+    def items(self, claim_no: str) -> list[dict]:
+        return sql.run(self.conn, self.auth, "claim_items_for_claim", {"claim_no": claim_no}).rows
+
+    def payments(self, claim_no: str) -> list[dict]:
+        return sql.run(self.conn, self.auth, "payments_for_claim", {"claim_no": claim_no}).rows
+
+    def surveys(self, claim_no: str) -> sql.QueryResult:
+        return sql.run(self.conn, self.auth, "surveys_for_claim", {"claim_no": claim_no})
+
+    def contact(self, customer_id: str) -> dict | None:
+        return self._one("customer_contact", customer_id=customer_id)
+
+    def count(self, status: str, city: str | None = None) -> int:
+        if city:
+            return int(sql.run(self.conn, self.auth, "count_claims_by_status_city", {"status": status, "city": city}).rows[0]["n"])
+        return int(sql.run(self.conn, self.auth, "count_claims_by_status", {"status": status}).rows[0]["n"])
+
+    def garage(self, garage_id: str) -> dict | None:
+        return self._one("garage_by_id", garage_id=garage_id)
