@@ -1,0 +1,147 @@
+openapi: 3.0.3
+info:
+  title: LaneSure Claims Desk Assistant
+  version: 0.1.0
+  description: >
+    The kit's single question endpoint plus three operational routes. Request and response shapes for
+    POST /ask are fixed by the kit (hackathon/API.md); the rest is added by this plan.
+    The caller is treated as already signed in (spec assumption); the role is trusted.
+servers:
+  - url: http://localhost:8000
+paths:
+  /ask:
+    post:
+      summary: Ask one question
+      description: Must answer within 60 seconds. Never writes to any data.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AskRequest'
+      responses:
+        '200':
+          description: >
+            Always 200 with an answer envelope, including refusals, not_found, clarifying questions,
+            "cannot read" and "daily limit reached" replies.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AskResponse'
+        '422':
+          description: Malformed request (missing question, unknown role, missing user).
+  /health:
+    get:
+      summary: Liveness check (no data, no model call)
+      responses:
+        '200':
+          description: Service is up and the index is loaded.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status: {type: string, enum: [ok]}
+                  index_built: {type: boolean}
+  /logs:
+    get:
+      summary: Recent request log lines (admin only)
+      description: >
+        Redacted fields only (see data-model section 4.3). Requires the admin token supplied through a
+        deployment secret; absent or wrong token returns 401. Never includes question or answer text.
+      security:
+        - adminToken: []
+      parameters:
+        - name: limit
+          in: query
+          schema: {type: integer, minimum: 1, maximum: 500, default: 100}
+      responses:
+        '200':
+          description: Newest first.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/LogRecord'
+        '401':
+          description: Missing or wrong admin token.
+  /:
+    get:
+      summary: Demo page (static)
+      description: Role and user pickers, question box, answer with sources, spoken in and out, link to the log view.
+      responses:
+        '200':
+          description: HTML page.
+components:
+  securitySchemes:
+    adminToken:
+      type: apiKey
+      in: header
+      name: X-Admin-Token
+  schemas:
+    AskRequest:
+      type: object
+      required: [question, user]
+      properties:
+        question:
+          type: string
+          minLength: 1
+          maxLength: 2000
+        user:
+          type: object
+          required: [id, role]
+          properties:
+            id:
+              type: string
+              description: Customer id such as CU-10421 or staff id such as ST-003.
+            role:
+              type: string
+              enum: [customer, claims_executive, claims_manager]
+        conversation_id:
+          type: string
+          nullable: true
+          description: Same value on two questions means the second is a follow-up.
+    AskResponse:
+      type: object
+      required: [answer, value, sources, refused]
+      properties:
+        answer:
+          type: string
+        value:
+          description: >
+            Number (amount or count), or a string such as yes, no, a status, a role, a rate, a period,
+            a time or a date; the string not_found when LaneSure's data holds no answer or the needed file
+            cannot be read; null when there is no short answer (for example when asking which claim).
+          nullable: true
+          oneOf:
+            - type: number
+            - type: string
+        sources:
+          type: array
+          items: {type: string}
+          description: >
+            One entry per source, each a file name with the deciding clause, section, endorsement, sheet,
+            page or time, or the word database with the tables used. Every entry must correspond to
+            something actually used.
+        refused:
+          type: boolean
+          description: True only for refusals; "daily limit reached" is not a refusal.
+    LogRecord:
+      type: object
+      properties:
+        ts: {type: string, format: date-time}
+        caller_hash: {type: string}
+        role: {type: string}
+        route: {type: string}
+        source_ids: {type: array, items: {type: string}}
+        refused: {type: boolean}
+        refusal_reason_code: {type: string, nullable: true}
+        injection_flags: {type: array, items: {type: string}}
+        limit_reached: {type: boolean}
+        cache_hit: {type: boolean}
+        models_used: {type: array, items: {type: string}}
+        tokens_in: {type: integer}
+        tokens_out: {type: integer}
+        cost_usd: {type: number}
+        latency_ms: {type: integer}

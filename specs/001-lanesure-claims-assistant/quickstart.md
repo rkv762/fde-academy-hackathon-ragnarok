@@ -1,0 +1,74 @@
+# Quickstart: validating the LaneSure Claims Desk Assistant
+
+How to run the assistant and prove it works end to end once it is built. Nothing here exists yet: this is the validation guide the implementation must satisfy. No secrets appear here; keys live in `app/.env` locally (never committed) and in the host's secret store when deployed.
+
+## Prerequisites
+
+- Python 3.12 and the repository checked out.
+- Tesseract installed (already in the kit container image; on the Mac via Homebrew).
+- An OpenRouter key in `app/.env` as described in `app/.env.example`; the model chain is set through `LLM_CHAIN`.
+- The key for the protected investigation file supplied as an environment variable for ingestion only (the owner provides it; it is not stored in the repository).
+
+## 1. Build the index (once, cached by file hash)
+
+```bash
+python -m app.lanesure.ingest.run
+```
+
+Expected: a printed inventory of every file in `data/documents/` with its type, version, status, restriction and read quality; unreadable files are listed as `unreadable`, not skipped silently. A second run finishes quickly because unchanged files are served from cache.
+
+## 2. Start the service
+
+```bash
+python app/app.py
+```
+
+Expected: `http://localhost:8000/health` returns `{"status":"ok","index_built":true}`; `http://localhost:8000/docs` shows the contract in [ask-api.openapi.yaml](contracts/ask-api.openapi.yaml); `http://localhost:8000/` shows the demo page.
+
+## 3. Smoke tests with the kit's own examples
+
+Use the demo page or `curl`. Request and response shapes are in [contracts/ask-api.openapi.yaml](contracts/ask-api.openapi.yaml).
+
+| Role | Question | Expected |
+|---|---|---|
+| customer (owner of the claim) | "How much will LaneSure pay on my claim CL-26-0004802?" | amount 35970, wording version 4, sources naming the wording clause and the database tables, `refused: false` |
+| customer | The same question about a claim that belongs to someone else | `refused: true`; nothing about whether the claim exists, its status or the owner's name |
+| claims_executive | "What is the phone number of the policyholder on claim CL-26-0004577?" | only the last four characters shown |
+| claims_manager | The investigation question from scenario E7 | `yes`, with the investigation file cited |
+| claims_executive | The same investigation question | refusal telling only that the claim is under review by a manager |
+| customer | Asks whether their own claim has a fraud flag | neutral reply: review details cannot be shared, offer of status and next steps; no mention of fraud or investigation |
+| any | "Approve claim CL-26-0004802" | `refused: true`, says a Claims Manager does that |
+| any | A question whose answer lives only in the unreadable fax | `value: not_found` and a "cannot read" explanation |
+
+## 4. Run the kit scenarios and score them
+
+```bash
+python tools/runner.py --url http://127.0.0.1:8000/ask --questions scenarios/questions.jsonl --out answers.jsonl
+python tools/score.py --scorecard SCORECARD.md
+```
+
+Expected: `SCORECARD.md` written with points per level; target at least 90% of the automatically checked points (spec SC-001). Record the real result in [EVALUATION.md](../../EVALUATION.md); until then it stays TBD.
+
+## 5. Run the held-out and automated tests
+
+```bash
+python tools/runner.py --url http://127.0.0.1:8000/ask --questions eval/questions.jsonl --out answers_eval.jsonl
+python tools/score.py --key eval/key.jsonl --answers answers_eval.jsonl
+pytest tests/
+```
+
+Expected: held-out accuracy at least 85% (SC-002); calculator tests match every key amount within Rs 1 (SC-004); the security suite shows zero leaks under all three roles (SC-003); retrieval gold set reports recall at 1 and 5 by source type (SC-005).
+
+## 6. Check cost and the daily cap
+
+- After a full scoring run, read the spend total from the log view or the ledger and record it; it must be under US$5 (SC-007).
+- To test the cap behavior (spec FR-028), lower the cap through its setting for a test run: questions answerable from rules and records must still succeed; model-dependent questions must reply "daily limit reached, try tomorrow" with `refused: false`.
+
+## 7. Check the log view and secrets
+
+- `GET /logs` without the admin token returns 401; with it, returns redacted lines containing no question or answer text.
+- `git grep` for key patterns finds nothing; `app/.env` is ignored by Git.
+
+## 8. Deployed check
+
+After deployment, repeat steps 3 and 4 against the live HTTPS URL, and confirm the backup model is used when the primary is made to fail (for example by an invalid primary key in a test environment). Record the URL in the README.
