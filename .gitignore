@@ -12,3 +12,16 @@ venv/
 *.log
 .DS_Store
 answers.jsonl
+
+# LaneSure assistant: generated and local state (never committed)
+.index/
+spend_ledger*.json
+answers*.jsonl
+audit/
+*.debug.log
+.pytest_cache/
+.venv/
+# Tokens and private keys are issued offline and kept outside the repository
+*.pem
+*.token
+tokens/

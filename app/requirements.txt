@@ -1,5 +1,15 @@
-fastapi
-uvicorn
-pypdf
-rank-bm25
-openai
+# Kit starter dependencies
+fastapi==0.168.3
+uvicorn==0.58.0
+pypdf==7.4.1
+rank-bm25==0.2.2
+openai==3.74.0
+# Added for the LaneSure claims assistant (plan.md Technical Context). Pinned after a clean install on Python 3.12.
+pydantic==2.14.4
+pdfplumber==0.11.11
+python-docx==1.2.0
+openpyxl==3.1.5
+PyJWT[crypto]==2.15.1
+httpx==0.29.0
+pytest==9.2.0
+# faster-whisper (helpline recording, T034) and Tesseract bindings are added and pinned when T033/T034 are built.
