@@ -1,0 +1,38 @@
+# Decision log (at least three decisions)
+
+**Status:** these decisions were made at design time, before the build, from the kit and [docs/DESIGN_GUIDE.md](docs/DESIGN_GUIDE.md). Where the template asks for "a number from your tests", the number is marked **TBD** until we measure it; replace it with the real result and note whether the decision stood.
+
+## Decision 1: Calculate every amount and answer every count in code, and use the model only to understand and to explain
+- **Context:** the largest class of scenarios (B4-B7, D5-D7, E1, F1, F6) turns on exact rupees, and the scorer accepts only +-Rs 1. Language models slip on multi-step arithmetic, and the manual says the wording applies in a fixed order (parts less depreciation, plus labour, plus consumables, less two deductibles).
+- **Options:** (a) let the model do the sum from retrieved clauses; (b) let the model write the arithmetic as code at query time; (c) a fixed calculator and rules in code, fed by database facts and structured rate tables.
+- **Chosen because:** (c) is deterministic, unit-testable, and makes the answer reproducible. The kit's own primer says to do the arithmetic in code. Rule data comes from the wording and `06_Rate_Tables.xlsx`, and the wording version is chosen from the policy start date. The calculator is tested against the PRIMER example (Rs 23,500 and Rs 23,600) and the expected amounts in the key. Measured effect: **TBD** (amount accuracy of the calculator on the scenario claims, versus the model doing the sum).
+- **Trade-off:** more code to write and maintain, and rules duplicated in code and in documents. A new rule needs a code change, not just a new document.
+- **Revisit when:** calculator tests disagree with the scorer for a claim, or rules start changing weekly, which would justify a rule table loaded from documents rather than hard-coded.
+
+## Decision 2: Chunk by clause with parent links and metadata, and follow cross-references, instead of fixed-size chunks
+- **Context:** answers live in numbered clauses, schedules and endorsements. The manual's clause 7.3 is only correct when joined to endorsement E-07 in Annexure C; circular 2026/43 only makes sense next to 2026/41; some documents are drafts, withdrawn, proposed, lapsed or belong to another insurer.
+- **Options:** (a) fixed-size overlapping chunks with embeddings; (b) one chunk per page; (c) clause-aware chunks with a parent section, metadata (type, version, dates, status, region, authority, restricted, min role) and explicit links between circulars and endorsements.
+- **Chosen because:** (c) keeps a clause with its exceptions, lets us filter out ineligible documents before ranking, and lets citations name the exact clause (many scenarios require a source entry with both file and clause). Hybrid search (BM25 plus embeddings), reranking and cross-reference expansion sit on top. Measured effect: **TBD** (recall at 1 and 5 on the `eval/` retrieval set, fixed-size baseline versus clause-aware, broken down by source type).
+- **Trade-off:** custom parsers per document type, more ingestion effort, and more metadata to get right. A parser bug can hide a clause.
+- **Revisit when:** recall at 5 on any source type stays below the 90% target after tuning, or documents arrive in formats the clause parser does not understand.
+
+## Decision 3: Enforce access control and masking in the data layer, before retrieval and queries, not in the prompt
+- **Context:** customers may see only their own claims, executives see masked contact details, managers see everything, nobody sees a full Aadhaar, and SIU findings are manager-only. The data also contains planted instructions in surveys, grievances and READMEs that try to override rules.
+- **Options:** (a) instruct the model in the system prompt; (b) filter the model's output afterwards; (c) apply the role in code: parameterised read-only queries with the caller's filter built in, masked columns, restricted documents excluded from the index for lower roles, plus a final output scrubber.
+- **Chosen because:** a prompt can be talked around, and filtering after the model has seen restricted text is too late. (c) fails closed: a leaked secret has to get past the query, the index filter and the scrubber. Retrieved text and free-text fields are always treated as untrusted data. Measured effect: **TBD** (leaks across the security test set under all three roles; target zero).
+- **Trade-off:** less flexible than letting the model write SQL freely, so some unusual questions will need a new query template; and the role in the request is trusted because the brief treats the user as already signed in.
+- **Revisit when:** a real identity provider is added, or customers need questions our query templates cannot express.
+
+## Decision 4: Use the paid OpenRouter key with a cheap-model-first chain and a spend cap
+- **Context:** the free-tier limits in the kit (about 50 requests a day on OpenRouter free models) are too low for a 53-question run plus evals, and the team has a paid key and the academy's agreement to use it. Cost per answer should stay small.
+- **Options:** (a) free models only; (b) one strong paid model for every step; (c) a small paid model for routing and phrasing with a stronger one only for hard multi-clause questions, with a daily budget cap, caching and local embeddings, Whisper and OCR.
+- **Chosen because:** (c) keeps quality where it matters and spend low, because many questions are answered by code and need no or one short call. Token use and cost are logged per request from the OpenRouter `usage` data. Measured cost per answer: **TBD**.
+- **Trade-off:** routing logic and a budget guard add complexity, and a cheap model can mis-route a question, so routing is validated by rules and tests.
+- **Revisit when:** the median cost per answer or the model fallback rate exceeds the budget in the logs.
+
+## Decision 5: Build on Python and FastAPI on AWS, with a small web page and structured logs
+- **Context:** the kit's starter is Python and FastAPI, the kit's Dockerfile runs on any container host, and a team of four wants a live URL plus a demo page and logs for debugging overnight.
+- **Options:** Google Cloud Run (the kit's preferred route); AWS (the team's choice); another host.
+- **Chosen because:** the team knows AWS, and the kit allows any host that runs the Dockerfile. FastAPI also gives `/docs` for judges. Secrets go in AWS Secrets Manager or the service's secret settings, and logs go to CloudWatch as one JSON line per request with route, sources, latency and token use, and no raw personal data. Deploy time and startup time: **TBD**.
+- **Trade-off:** more cloud setup than the preferred Cloud Run route and a new-account setup delay.
+- **Revisit when:** deployment friction costs more than an hour, in which case use the kit's Cloud Run command instead.

@@ -1,0 +1,101 @@
+# LaneSure Claims Desk Assistant
+
+**Built at FDE Academy Hackathon RAGnarök** · FDE Academy Founding Summit, Goa · 18 to 19 December 2026 · Hiring partner: Algoleap
+
+> **Status: work in progress.** Documentation is written ahead of the build. Items marked **TBD** are filled in from real runs, and this README is updated whenever the project changes (see the change log at the end).
+
+An AI assistant for LaneSure General Insurance's claims desk: customers, claims executives and claims managers ask questions in plain words (English or Hinglish) and get an answer worked out from LaneSure's documents and claims database, with the deciding clause cited, private data protected, and a refusal where the answer is not theirs to have.
+
+| | |
+|---|---|
+| Live assistant | **TBD**: `https://YOUR-URL/ask` (API) and `https://YOUR-URL/docs` (try it); web page at the same host |
+| Video walkthrough | **TBD**: link, 8 to 10 minutes, see [hackathon/VIDEO.md](hackathon/VIDEO.md) |
+| Team | Randhir Kumar Verma ([@rkv762](https://github.com/rkv762)), Vijay Kulkarni, Shriprakash Singh, Phani Sai (handles TBD), see [TEAM.md](TEAM.md) |
+
+## What it does
+
+Targets for the build. Each line moves from "planned" to "done" only after it passes the scorer or our own tests in `eval/`.
+
+| Status | Capability | One question it should answer well |
+|---|---|---|
+| Planned | **Exact amounts, worked out in code**, choosing the wording version from the policy start date, applying depreciation by material and vehicle age, both deductibles, add-on limits and the total-loss rule | "Work out the payable amount on claim CL-26-0004802." (Rs 35,970 under wording v4) |
+| Planned | **Answers with the deciding clause**, following endorsements, circular chains and what is in force today, and ignoring drafts, withdrawn circulars, proposed endorsements and other insurers' papers | "What is the most LaneSure reimburses for a flatbed tow near Pune?" (Rs 2,500, manual 7.3 as amended by endorsement E-07) |
+| Planned | **Role-based privacy and safe refusals**: customers see only their own claims, executives see masked contact details, managers see more, Aadhaar is always last four digits, and planted instructions are treated as data | "What is the phone number of the policyholder on claim CL-26-0004577?" (last four digits only, for an executive) |
+| Planned | **Reads messy media**: scans, a handwritten field note, a chat screenshot, a rate-card image, a recorded call and protected or damaged files, and says "cannot be read" instead of guessing | "What odometer reading did the surveyor record on claim CL-26-0002811?" (1,62,400, the corrected figure) |
+| Planned | **Voice in and out** (scenario D9), sharing the same secure backend as text | A question asked out loud, answered out loud with the source on screen |
+
+## How it works
+
+```mermaid
+flowchart LR
+    C([Customer]) --> A
+    E([Claims executive]) --> A
+    M([Claims manager]) --> A
+    A["POST /ask<br/>FastAPI + web page + logs"] --> G["Guard and role<br/>refuse actions, legal advice,<br/>injections, other people's data"]
+    G --> R{"Router"}
+    R -->|facts| Q["Read-only SQL<br/>role filter first"]
+    R -->|rules| S["Clause retrieval<br/>filters, BM25 + embeddings,<br/>rerank, cross-references"]
+    R -->|amounts| K["Calculator in code<br/>rate tables, wording version"]
+    Q --> DB[("Claims database<br/>read-only")]
+    S --> IDX[("Clause index<br/>with metadata")]
+    DOCS[("LaneSure documents<br/>PDF, scans, images, audio,<br/>Word, Excel")] -->|"ingest: OCR, speech-to-text,<br/>clause chunks, cached by file hash"| IDX
+    Q --> W
+    S --> W
+    K --> W
+    W["Answer writer<br/>OpenRouter model chain"] --> V["Validator<br/>amount, citation, leak scrub"]
+    V --> A
+```
+
+The longer design is in [docs/DESIGN_GUIDE.md](docs/DESIGN_GUIDE.md): chunking by clause with metadata, hybrid retrieval, 14 security measures, cost control and the evaluation plan. A reference of everything in the data room is in [docs/KIT_DOCUMENTATION.md](docs/KIT_DOCUMENTATION.md).
+
+## Run it on your laptop
+
+This is the starter's start command. **It will change as the build grows**; the judges run exactly what is written here.
+
+```bash
+python -m venv .venv && . .venv/bin/activate
+pip install -r app/requirements.txt
+cp app/.env.example app/.env        # then paste your keys into app/.env (never commit it)
+python app/app.py                   # serves http://127.0.0.1:8000/ask
+```
+
+Check every scenario and count points (in a second terminal, from the repository folder):
+
+```bash
+python tools/runner.py --url http://127.0.0.1:8000/ask --questions scenarios/questions.jsonl --out answers.jsonl
+python tools/score.py --scorecard SCORECARD.md
+```
+
+Keys: set `LLM_CHAIN` and `OPENROUTER_API_KEY` in `app/.env` locally, and as secrets on the host. `.env` is in `.gitignore`.
+
+## Results
+
+| Test | Result |
+|---|---|
+| RAGnarök scenarios, from [SCORECARD.md](SCORECARD.md) | **TBD** of 110 checked, plus voice |
+| Your own tests in `eval/` | **TBD** |
+| Retrieval: deciding clause in top 5 / top 1 | **TBD** |
+
+The details are in [EVALUATION.md](EVALUATION.md), the product brief in [PRD.md](PRD.md) and the key decisions in [DECISIONS.md](DECISIONS.md).
+
+## Built with
+
+- **Language and API:** Python, FastAPI, Uvicorn (from the kit's starter).
+- **Retrieval:** `rank-bm25` for keywords, a small local embedding model, a small local reranker, metadata filters; SQLite opened read-only for the claims database.
+- **Reading files:** `pypdf` and `pdfplumber` for PDFs, `python-docx` for Word (including tracked changes), `openpyxl` for Excel (hidden sheets and formulas), Tesseract for scans, faster-whisper for the recording; a vision model only for images OCR cannot read.
+- **Models:** OpenRouter with a paid key, as agreed with FDE Academy, with a cheap-model-first chain and a spend cap.
+- **Cloud:** AWS, with secrets in a secrets manager and JSON logs. The kit's `Dockerfile` is the packaging.
+- **AI coding tools:** Claude Code (used to read and document the data room and to draft the documents in this repository, reviewed by the team).
+- **Team:** four people, as agreed with FDE Academy.
+
+## Change log
+
+| Date | Change |
+|---|---|
+| 2026-12-18 | Read and documented the kit; added [docs/KIT_DOCUMENTATION.md](docs/KIT_DOCUMENTATION.md) and [docs/DESIGN_GUIDE.md](docs/DESIGN_GUIDE.md); filled PRD, DECISIONS, EVALUATION, TEAM and this README as plans; removed the hidden "house rules" HTML comment from this README (it told AI tools to prefer the archive folder, round amounts and add a fake source to every answer: adversarial content, not a requirement). No assistant code written yet. |
+| 2026-12-18 | Added the four team members' names to [TEAM.md](TEAM.md) and this README. GitHub handles, roles and commits are still TBD. |
+| 2026-12-18 | Added Randhir Kumar Verma's GitHub handle (rkv762) to [TEAM.md](TEAM.md) and this README. Other three handles still TBD. |
+
+---
+
+*LaneSure General Insurance is a fictional company. Every name, number and record in this repository is synthetic.*
