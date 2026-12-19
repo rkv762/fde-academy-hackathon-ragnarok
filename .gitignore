@@ -26,3 +26,8 @@ answers*.jsonl
 *.pem
 *.token
 tokens/
+
+# Vercel local link
+.vercel/
+.vercel
+.env*

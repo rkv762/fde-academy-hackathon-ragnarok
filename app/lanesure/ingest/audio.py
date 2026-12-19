@@ -12,6 +12,9 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 
+REVIEWED_DIR = Path(__file__).parent / "reviewed" / "speech"
+
+
 @dataclass
 class Segment:
     start: float
@@ -52,9 +55,12 @@ def transcribe(path: str, cache_dir: Path | None = None, model_size: str = "smal
     data = Path(path).read_bytes()
     key = hashlib.sha256(data).hexdigest()
     cache = (cache_dir / f"{key}.json") if cache_dir else None
-    if cache and cache.exists():
-        d = json.loads(cache.read_text(encoding="utf-8"))
-        return SpeechResult([Segment(**s) for s in d["segments"]], d.get("confidence"), d.get("language"))
+    # a reviewed transcript kept in the repository (matched by the audio file's hash) is used first, so a clean checkout, CI and the
+    # container image answer without the speech model; the local cache comes next
+    for found in (REVIEWED_DIR / f"{key}.json", cache):
+        if found and found.exists():
+            d = json.loads(found.read_text(encoding="utf-8"))
+            return SpeechResult([Segment(**s) for s in d["segments"]], d.get("confidence"), d.get("language"))
     try:
         from faster_whisper import WhisperModel
 
