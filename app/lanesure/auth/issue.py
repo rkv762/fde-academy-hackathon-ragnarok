@@ -3,6 +3,7 @@
   python -m lanesure.auth.issue gen-key --out ~/secrets/lanesure_ed25519.pem --kid k1
   python -m lanesure.auth.issue token --key ~/secrets/lanesure_ed25519.pem --kid k1 --type user --sub CU-10146 --role customer --ttl SECONDS
   python -m lanesure.auth.issue token ... --type application --sub scorer --act-roles customer,claims_executive --act-ids CU-10146,ST-003
+  python -m lanesure.auth.issue personas --key ~/secrets/lanesure_ed25519.pem --kid k1 --out ~/secrets/personas.json --ttl SECONDS --spec "Customer:user:CU-10146:customer" --spec "Admin:administrator:admin-1"
   python -m lanesure.auth.issue revoke --file revoked.json --jti ID | --app NAME | --kid KID
 
 The private key is read from a path outside the repository and is never written into it. A token is printed once and is
@@ -56,6 +57,54 @@ def issue_token(private_pem: str, kid: str, *, typ: str, sub: str, issuer: str, 
     return jwt.encode(claims, private_pem, algorithm="EdDSA", headers={"kid": kid})
 
 
+def parse_persona_spec(spec: str) -> dict:
+    """Parse 'label:type:sub[:role_or_roles[:act_ids]]' for the personas bundle command."""
+    parts = [p.strip() for p in spec.split(":")]
+    if len(parts) < 3 or not parts[0] or not parts[2]:
+        raise ValueError(f"invalid persona spec: {spec!r}")
+    label, typ, sub = parts[0], parts[1], parts[2]
+    if typ == "user":
+        if len(parts) < 4 or not parts[3]:
+            raise ValueError(f"user persona needs a role: {spec!r}")
+        return {"label": label, "typ": typ, "sub": sub, "role": parts[3]}
+    if typ == "administrator":
+        return {"label": label, "typ": typ, "sub": sub}
+    if typ == "application":
+        if len(parts) < 4 or not parts[3]:
+            raise ValueError(f"application persona needs act_roles: {spec!r}")
+        act_roles = [r.strip() for r in parts[3].split(",") if r.strip()]
+        act_ids = [i.strip() for i in parts[4].split(",") if i.strip()] if len(parts) >= 5 and parts[4] else None
+        return {"label": label, "typ": typ, "sub": sub, "act_roles": act_roles, "act_ids": act_ids}
+    raise ValueError(f"unknown persona type {typ!r} in spec: {spec!r}")
+
+
+def write_personas_bundle(private_pem: str, kid: str, out_path: Path, specs: list[str], *, issuer: str, audience: str,
+                          ttl: int, max_lifetime: dict[str, int | None] | None = None, now: int | None = None) -> list[str]:
+    """Issue a flat {label: jwt} JSON file (mode 600) outside the repository; returns labels only (never tokens)."""
+    _outside_repo(out_path)
+    out = out_path.expanduser()
+    bundle: dict[str, str] = {}
+    for raw in specs:
+        p = parse_persona_spec(raw)
+        if p["label"] in bundle:
+            raise ValueError(f"duplicate persona label: {p['label']!r}")
+        cap = (max_lifetime or {}).get(p["typ"])
+        if cap is not None and ttl > cap:
+            raise ValueError(f"lifetime above the configured maximum for {p['typ']} tokens")
+        bundle[p["label"]] = issue_token(
+            private_pem, kid, typ=p["typ"], sub=p["sub"], issuer=issuer, audience=audience, ttl=ttl,
+            role=p.get("role"), act_roles=p.get("act_roles"), act_ids=p.get("act_ids"), now=now,
+        )
+    out.parent.mkdir(parents=True, exist_ok=True)
+    tmp = out.with_suffix(out.suffix + ".tmp")
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as fh:
+        fh.write(json.dumps(bundle, indent=2) + "\n")
+    os.replace(tmp, out)
+    os.chmod(out, 0o600)
+    return list(bundle.keys())
+
+
 def add_revocation(path: Path, *, jti: str | None = None, app: str | None = None, kid: str | None = None) -> None:
     data = {"jti": [], "applications": [], "kids": []}
     if path.exists():
@@ -77,6 +126,10 @@ def main(argv: list[str] | None = None) -> None:
     t.add_argument("--type", required=True, choices=["user", "application", "administrator"])
     t.add_argument("--sub", required=True); t.add_argument("--role"); t.add_argument("--ttl", type=int, required=True)
     t.add_argument("--act-roles"); t.add_argument("--act-ids")
+    p = sub.add_parser("personas")
+    p.add_argument("--key", required=True); p.add_argument("--kid", required=True)
+    p.add_argument("--out", required=True); p.add_argument("--ttl", type=int, required=True)
+    p.add_argument("--spec", action="append", required=True, help="label:type:sub[:role_or_roles[:act_ids]]")
     r = sub.add_parser("revoke"); r.add_argument("--file", required=True)
     r.add_argument("--jti"); r.add_argument("--app"); r.add_argument("--kid")
     a = ap.parse_args(argv)
@@ -96,6 +149,13 @@ def main(argv: list[str] | None = None) -> None:
                           audience=s.auth_audience, ttl=a.ttl, role=a.role,
                           act_roles=a.act_roles.split(",") if a.act_roles else None,
                           act_ids=a.act_ids.split(",") if a.act_ids else None))
+    elif a.cmd == "personas":
+        _outside_repo(Path(a.key))
+        labels = write_personas_bundle(
+            Path(a.key).expanduser().read_text(), a.kid, Path(a.out), a.spec,
+            issuer=s.auth_issuer, audience=s.auth_audience, ttl=a.ttl, max_lifetime=s.token_max_lifetime,
+        )
+        print(f"wrote {len(labels)} personas to {Path(a.out).expanduser()}: {', '.join(labels)}")
     else:
         add_revocation(Path(a.file), jti=a.jti, app=a.app, kid=a.kid)
 

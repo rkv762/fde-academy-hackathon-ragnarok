@@ -26,6 +26,8 @@
   .row > button { flex:0 0 auto; }
   .who { margin-top:8px; padding:8px 10px; background:#eef4fb; border-radius:6px; font-size:14px; }
   .who b { font-weight:600; }
+  .ok-msg { color:var(--ok); font-size:13px; margin-top:6px; }
+  .warn-msg { color:var(--warn); font-size:13px; margin-top:6px; }
   .muted { color:var(--muted); font-size:13px; }
   .badge { display:inline-block; padding:1px 8px; border-radius:10px; font-size:12px; font-weight:600; color:#fff; }
   .badge.ok { background:var(--ok); } .badge.refused { background:var(--bad); } .badge.nf { background:var(--warn); }
@@ -52,13 +54,29 @@
     <h2 id="who-h">1. Identity (signed token)</h2>
     <div class="row">
       <div>
-        <label for="persona">Stored identity</label>
+        <label for="persona">Stored identity <span id="persona-count" class="muted"></span></label>
         <select id="persona"><option value="">No token stored yet</option></select>
       </div>
       <button id="forget" class="secondary" type="button">Forget all tokens</button>
     </div>
+    <div id="act-row" class="row hidden" style="margin-top:8px">
+      <div>
+        <label for="act-role">Act as role (from application token allow-list)</label>
+        <select id="act-role"></select>
+      </div>
+      <div id="act-id-select-wrap">
+        <label for="act-id">Act as user id (from allow-list)</label>
+        <select id="act-id"></select>
+      </div>
+      <div id="act-id-input-wrap" class="hidden">
+        <label for="act-id-input">Act as user id</label>
+        <input id="act-id-input" type="text" autocomplete="off" placeholder="e.g. customer or staff id">
+      </div>
+    </div>
     <div id="who" class="who" aria-live="polite">No identity selected. Load a personas file or paste a token below.</div>
-    <details style="margin-top:10px">
+    <div id="admin-link" class="muted hidden" style="margin-top:6px">Administrator tokens are for the <a href="/admin/audit">audit view</a>, not for asking questions.</div>
+    <div id="token-msg" aria-live="polite"></div>
+    <details id="add-panel" style="margin-top:10px" open>
       <summary>Add tokens</summary>
       <div class="row" style="margin-top:8px">
         <div>
@@ -71,7 +89,7 @@
         <div><label for="token">Paste one token</label><input id="token" type="password" autocomplete="off" spellcheck="false"></div>
         <button id="add" type="button">Add</button>
       </div>
-      <p class="muted">Tokens are kept in this tab's session storage only. They are never written to a file, a URL or a log, and closing the tab removes them.</p>
+      <p class="muted">Accepted JSON shapes: flat <code>{"label": "jwt"}</code>, nested <code>{"label": {"token": "jwt"}}</code>, wrapped <code>{"personas": ...}</code>, or an array of <code>{"label", "token"}</code>. Tokens are kept in this tab's session storage only. They are never written to a file, a URL or a log, and closing the tab removes them.</p>
     </details>
   </section>
 

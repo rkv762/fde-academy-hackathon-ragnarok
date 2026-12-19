@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from lanesure.auth.issue import add_revocation, issue_token, generate_keypair
+from lanesure.auth.issue import add_revocation, generate_keypair, issue_token, write_personas_bundle
 from lanesure.auth.revocation import Revocations
 from lanesure.auth.tokens import AuthError, TokenVerifier
 
@@ -60,6 +60,37 @@ def test_revocation_by_token_application_and_key_without_restart(tmp_path):
     add_revocation(f, jti="a")
     with pytest.raises(AuthError):
         v("Bearer " + t)
+
+
+def test_write_personas_bundle_supports_all_token_types(tmp_path):
+    p, u = generate_keypair()
+    out = tmp_path / "personas.json"
+    labels = write_personas_bundle(
+        p, "k1", out,
+        [
+            "Customer:user:CU-1:customer",
+            "Executive:user:ST-1:claims_executive",
+            "Scorer:application:scorer:customer,claims_executive:CU-1,ST-1",
+            "Admin:administrator:admin-1",
+        ],
+        issuer=ISS, audience=AUD, ttl=300,
+        max_lifetime={"user": 3600, "application": 86400, "administrator": 3600},
+    )
+    assert labels == ["Customer", "Executive", "Scorer", "Admin"]
+    assert (out.stat().st_mode & 0o777) == 0o600
+    bundle = json.loads(out.read_text(encoding="utf-8"))
+    v = verifier({"k1": u})
+    assert v("Bearer " + bundle["Customer"]).role == "customer"
+    assert v("Bearer " + bundle["Executive"]).role == "claims_executive"
+    app_cred = v("Bearer " + bundle["Scorer"], types=("application",), scope="ask")
+    assert app_cred.act_for == {"roles": ["customer", "claims_executive"], "ids": ["CU-1", "ST-1"]}
+    assert v("Bearer " + bundle["Admin"], types=("administrator",), scope="audit:read").typ == "administrator"
+
+
+def test_write_personas_bundle_refuses_path_inside_repo():
+    p, _ = generate_keypair()
+    with pytest.raises(SystemExit):
+        write_personas_bundle(p, "k1", ROOT / "app" / "personas.json", ["C:user:CU-1:customer"], issuer=ISS, audience=AUD, ttl=60)
 
 
 def test_no_private_key_in_the_repository():

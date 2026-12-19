@@ -21,3 +21,11 @@ def test_the_script_never_puts_server_text_in_html_or_tokens_in_urls():
     js = (Path(__file__).resolve().parents[2] / "app" / "web" / "index.js").read_text(encoding="utf-8")
     assert "innerHTML" not in js and "outerHTML" not in js and "document.write" not in js
     assert "localStorage" not in js and "?token" not in js and "access_token" not in js     # session storage only, header only
+
+
+def test_demo_page_has_persona_panel_and_application_act_for_controls(api_client):
+    html = api_client.get("/").text
+    assert 'id="add-panel"' in html and " open>" in html
+    assert 'id="persona-count"' in html and 'id="token-msg"' in html
+    assert 'id="act-row"' in html and 'id="act-role"' in html and 'id="act-id"' in html
+    assert 'href="/admin/audit"' in html
