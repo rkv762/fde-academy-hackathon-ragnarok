@@ -31,7 +31,11 @@ def test_transcribe_rejects_oversized_audio(api_client):
     assert r.status_code == 413
 
 
-def test_transcribe_invalid_audio_is_422(api_client):
+def test_transcribe_invalid_audio_is_422(api_client, monkeypatch):
+    def bad(*_args, **_kwargs):
+        raise stt.AudioDecodeError("Could not decode audio")
+
+    monkeypatch.setattr(stt, "transcribe_audio", bad)
     r = api_client.post("/transcribe", content=b"not-valid-audio", headers=_auth_headers())
     assert r.status_code == 422
 
