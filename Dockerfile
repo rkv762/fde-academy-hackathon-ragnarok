@@ -8,7 +8,7 @@ RUN pip install --no-cache-dir -r app/requirements.txt
 COPY . .
 ENV PYTHONPATH=/srv/app PORT=8000 AUDIT_DIR=/srv/audit
 # Public index only: protected steps (the investigation file) run at start, from a runtime secret, and never land in a layer.
-RUN python -m lanesure.ingest.run --public
+RUN AUDIT_DIR=/tmp/build-audit python -m lanesure.ingest.run --public && rm -rf /tmp/build-audit
 RUN useradd --system --no-create-home app && mkdir -p /srv/audit && chown -R app /srv/audit /srv/.index
 USER app
 EXPOSE 8000

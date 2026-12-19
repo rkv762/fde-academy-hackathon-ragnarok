@@ -7,8 +7,8 @@ screenshots
 hackathon
 # a locally built index may hold decrypted investigation text: the image builds its own public index
 .index
-audit
-**/audit
+/audit
+/app/audit
 .pytest_cache
 answers*.jsonl
 spend_ledger*.json

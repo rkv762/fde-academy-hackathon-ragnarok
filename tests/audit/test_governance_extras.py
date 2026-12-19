@@ -55,7 +55,7 @@ def test_system_config_is_recorded_at_start_without_secrets(app_client, settings
 def test_the_register_lists_models_and_hashed_prompts(app_client, mint):
     g = app_client.get("/audit/register", headers=bearer(mint(typ="administrator", sub="alice"))).json()
     assert [m["id"] for m in g["models"]] == ["cheap-model", "strong-model"] and g["models"][0]["provider"] == "openrouter.ai"
-    assert {p["id"] for p in g["prompts"]} == {"route", "phrase", "normalise"} and all(p["hash"] and p["version"] for p in g["prompts"])
+    assert {p["id"] for p in g["prompts"]} == {"route", "phrase", "rule_phrase", "normalise"} and all(p["hash"] and p["version"] for p in g["prompts"])
 
 
 def test_the_fingerprint_changes_when_the_model_chain_changes(settings):

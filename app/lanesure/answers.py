@@ -40,6 +40,7 @@ class Out:
     flags: list[str] = field(default_factory=list)
     checked: list[dict] = field(default_factory=list)  # chunks quoted as table rows: validated like excerpts, not printed as clauses
     amounts: set = field(default_factory=set)  # rupee figures the answer may state; any other figure is blocked (T099)
+    phrase_from: list[dict] = field(default_factory=list)  # chunks a model may phrase a short answer from (free-form rule answers, T047)
     hi: str = ""  # the same answer in Hinglish, when the caller wrote Hinglish (T108); claim numbers, amounts, dates and terms are identical
 
 
@@ -723,6 +724,7 @@ class Engine:
             return self.not_found(r)
         top = hits[0].chunk
         out = Out("", None, [src(top["file_name"], top["locator"])], False, None, "rule", [top])
+        out.phrase_from = [h.chunk for h in hits[:2]]
         for h in hits[1:3]:
             s = src(h.chunk["file_name"], h.chunk["locator"])
             if s not in out.sources:

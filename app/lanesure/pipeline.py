@@ -16,7 +16,7 @@ from typing import Callable
 from . import guard, replies
 from .audit import alerts, events as audit
 from .llm.budget import SpendLedger
-from .llm.client import ModelClient
+from .llm.client import InvalidModelOutput, LimitReached, ModelClient, ModelUnavailable
 from .logging import RequestSummary, caller_hash, emit_summary
 from .schemas import AnswerEnvelope, envelope
 from .security import injection
@@ -24,6 +24,7 @@ from .security.access import Authorisation
 from .settings import Settings
 from .router import CLAIM_NO, Routed, detect_language, route as route_question
 from .state import ConversationState, ConversationStore
+from .writer import NOT_FOUND_TOKEN, phrase_rule, quoted
 from .validate import check_amounts, check_excerpts, check_sources, leaks_restricted, scrub_envelope
 
 
@@ -154,7 +155,37 @@ def stage_fetch(ctx: RequestContext) -> None:
         audit.note("guard.flag", flag_type=f, where="record")
     if out.refused and out.reason and out.reason != "ACCESS_DENIED":
         audit.note("action.refused", outcome="refused", intent=ctx.routed.intent, reason_code=out.reason)
+    if out.phrase_from and not out.refused and ctx.models is not None:
+        if _phrase(ctx, out):
+            return
     ctx.finish(envelope(out.answer, out.value, out.sources, out.refused), out.route or None, out.reason)
+
+
+def _phrase(ctx: RequestContext, out) -> bool:
+    """Free-form rule answer (T047): a model words a short answer from the retrieved provisions; the excerpt, sources and clause
+    names are still placed by code. No usable model, or a bad model output, keeps the plain closest-provision text. At the daily
+    cap the reply says so (spec edge case). Returns True when the request was finished here."""
+    from .answers import clean_untrusted
+    chunks = [{**c, "text": clean_untrusted(c["text"])[0]} for c in out.phrase_from]
+    try:
+        sentence, res = phrase_rule(ctx.models, ctx.question, chunks, time_left_s=ctx.time_left())
+    except LimitReached:
+        ctx.limit_reached = True
+        ctx.finish(envelope(replies.LIMIT_REACHED), "limit_reached", "LIMIT_REACHED")
+        return True
+    except (ModelUnavailable, InvalidModelOutput):
+        return False
+    ctx.models_used.append(res.model)
+    ctx.tokens_in += res.tokens_in
+    ctx.tokens_out += res.tokens_out
+    ctx.cost_usd += res.cost_usd or 0.0
+    if sentence == NOT_FOUND_TOKEN:
+        miss = ctx.engine.not_found(ctx.routed)
+        ctx.finish(envelope(miss.answer, miss.value, [], False), "not_found")
+        return True
+    out.answer = f"{sentence} {quoted(out.used[0])}"
+    ctx.finish(envelope(out.answer, out.value, out.sources, False), out.route or None, out.reason)
+    return True
 
 
 def stage_write(ctx: RequestContext) -> None:

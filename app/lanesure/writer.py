@@ -4,6 +4,9 @@ from __future__ import annotations
 
 import re
 
+from .llm.prompts import PROMPTS
+from .security import injection
+
 _WS = re.compile(r"\s+")
 _SENT = re.compile(r"(?<=[.;])\s+(?=[A-Z0-9\u20b9])")
 
@@ -113,3 +116,48 @@ def payout_text(claim_no: str, pay, why_lower: bool = False, lang: str = "en") -
             parts.append("Deductibles claim ke baaki hisse se zyada hain, isliye amount nil dikhaya gaya hai (clause C8)." if hi else
                          "The deductibles are more than the rest of the claim, so the amount is shown as nil (clause C8).")
     return " ".join([head] + parts)
+
+
+# ---- model phrasing for free-form rule answers (T047) -------------------------------------------------------------------------
+NOT_FOUND_TOKEN = "NOT_FOUND"
+_NUM = re.compile(r"\d[\d,.]*\d|\d")
+
+
+def _numbers(text: str) -> set[str]:
+    return {n.replace(",", "").rstrip(".") for n in _NUM.findall(text)}
+
+
+def rule_validator(allowed_text: str):
+    """The model's sentence is accepted only if it adds no figure that is not in the provisions or the question, has no link,
+    and does not read as an instruction. Anything else tries the next model, then falls back to the plain closest-provision text."""
+    allowed = _numbers(allowed_text)
+
+    def check(text: str) -> str:
+        t = norm(text)
+        if not t or len(t) > 700:
+            raise ValueError("empty or too long")
+        if t == NOT_FOUND_TOKEN:
+            return t
+        if t[-1] not in ".!?\u0964" and not t.endswith(('."', ")")):
+            raise ValueError("cut off")  # a sentence that stops mid-way is never shown
+        if re.search(r"https?://|www\.", t):
+            raise ValueError("link")
+        if injection.detect(t):
+            raise ValueError("instruction-like")
+        if _numbers(t) - allowed:
+            raise ValueError("new figure")
+        return t
+
+    return check
+
+
+def phrase_rule(models, question: str, chunks: list[dict], *, time_left_s: float | None = None):
+    """Ask the model for a short answer from the retrieved provisions, which go only in the quoted data slot. Returns
+    (sentence, ModelResult); the sentence is NOT_FOUND when the provisions do not answer. Raises LimitReached,
+    ModelUnavailable or InvalidModelOutput, which the pipeline turns into a safe reply or the plain fallback text."""
+    prompt = PROMPTS["rule_phrase"]
+    data = "\n\n".join(f"[{c['file_name']}, {c['locator']}]\n{c['text']}" for c in chunks)
+    res = models.call("phrase", prompt.render(question, data), validator=rule_validator(data + " " + question), max_tokens=1000,  # reasoning models spend hundreds of hidden tokens before the sentence; a low cap truncated them
+                      
+                      time_left_s=time_left_s, prompt=prompt)
+    return res.parsed, res
