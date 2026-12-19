@@ -1,13 +1,18 @@
 "use strict";
-// Administrator audit view. The token lives only in the input box; it is sent as a Bearer header and never stored.
+// Administrator audit view. The token is sent as a Bearer header. It comes from the box below if one is pasted, otherwise from the
+// signed-in session of this tab (read only: this page never writes or stores a token).
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 
+function sessionToken() {
+  try { return sessionStorage.getItem("lanesure.session") || ""; } catch (e) { return ""; }
+}
 async function api(path) {
-  const token = $("token").value.trim();
-  if (!token) { $("msg").textContent = "Paste an administrator token first."; throw new Error("no token"); }
+  const token = $("token").value.trim() || sessionToken();
+  if (!token) { $("msg").textContent = "Sign in as an administrator on the main page first, or paste an administrator token."; throw new Error("no token"); }
   const r = await fetch(path, { headers: { Authorization: "Bearer " + token }, cache: "no-store" });
-  if (r.status === 401) { $("msg").innerHTML = '<span class="bad">Not authorised.</span>'; throw new Error("401"); }
+  if (r.status === 401) { $("msg").innerHTML = '<span class="bad">Not authorised. Sign in again as an administrator, or paste a valid administrator token.</span>'; throw new Error("401"); }
+  if (!r.ok) { $("msg").innerHTML = '<span class="bad">The server returned ' + esc(r.status) + ".</span>"; throw new Error(String(r.status)); }
   $("msg").textContent = "";
   return r.json();
 }

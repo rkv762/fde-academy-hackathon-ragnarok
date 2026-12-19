@@ -14,7 +14,6 @@
     { "source": "/admin/audit.js", "destination": "https://ragnarok.techhub360.online/admin/audit.js" },
     { "source": "/audit/:path*", "destination": "https://ragnarok.techhub360.online/audit/:path*" },
     { "source": "/logs", "destination": "https://ragnarok.techhub360.online/logs" },
-    { "source": "/auth/config", "destination": "https://ragnarok.techhub360.online/auth/config" },
     { "source": "/source", "destination": "https://ragnarok.techhub360.online/source" }
   ],
   "headers": [
