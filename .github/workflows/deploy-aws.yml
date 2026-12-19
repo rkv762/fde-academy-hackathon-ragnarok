@@ -4,6 +4,7 @@ name: Deploy to AWS
 on:
   push:
     branches: [main]
+    paths-ignore: ["**.md", "docs/**", "specs/**", "eval/**", "PRD.md"]   # documentation-only pushes do not redeploy (a deploy has a short downtime)
   workflow_dispatch:
 concurrency:
   group: deploy-aws
