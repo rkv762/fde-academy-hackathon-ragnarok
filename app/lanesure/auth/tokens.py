@@ -44,6 +44,7 @@ class Credential:
     iss: str = ""
     aud: str = ""
     kid: str = ""
+    exp: int = 0  # expiry (seconds since the epoch), shown to the person as session time left
 
 
 def bearer_token(authorization: str | None) -> str:
@@ -128,4 +129,4 @@ class TokenVerifier:
         if self.revocations.is_revoked(claims["jti"], claims["sub"] if typ == "application" else None, kid):
             raise AuthError("revoked")
         return Credential(sub=claims["sub"], typ=typ, role=role if typ == "user" else None, jti=claims["jti"], scope=claims["scope"],
-                          act_for=act_for if typ == "application" else {}, iss=claims["iss"], aud=str(claims["aud"]), kid=kid)
+                          act_for=act_for if typ == "application" else {}, iss=claims["iss"], aud=str(claims["aud"]), kid=kid, exp=int(claims.get("exp", 0) or 0))

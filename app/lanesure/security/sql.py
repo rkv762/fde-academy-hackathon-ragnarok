@@ -83,6 +83,32 @@ TEMPLATES: dict[str, Template] = {
     "garage_by_id": Template("SELECT g.* FROM garages g WHERE g.garage_id = :garage_id", scoped=False),
 }
 
+# ---- workspace views (specs/002-role-workspaces): paged, filtered, role-scoped claim lists and counts -------------------------------
+_LIST_COLS = ("c.claim_no, c.policy_no, p.customer_id, c.cause, c.loss_date, c.intimation_date, c.loss_city, c.garage_id, g.name AS garage_name, "
+              "c.status, c.estimate_amount, c.payable_amount, c.approver_id, c.fraud_flag, c.last_updated")
+_LIST_FROM = "FROM claims c JOIN policies p ON p.policy_no = c.policy_no LEFT JOIN garages g ON g.garage_id = c.garage_id "
+_LIST_WHERE = (f"WHERE {_SCOPE} AND (:status IS NULL OR c.status = :status) AND (:city IS NULL OR c.loss_city = :city) "
+               "AND (:garage IS NULL OR c.garage_id = :garage) AND (:date_from IS NULL OR c.loss_date >= :date_from) "
+               "AND (:date_to IS NULL OR c.loss_date <= :date_to) "
+               "AND (:q_like IS NULL OR c.claim_no LIKE :q_like OR c.policy_no LIKE :q_like) ")
+# the sort column cannot be a bound parameter, so there is one fixed template per allowed sort
+LIST_SORTS = {"updated": "c.last_updated DESC, c.claim_no", "loss_date": "c.loss_date DESC, c.claim_no",
+              "amount": "COALESCE(c.payable_amount, c.estimate_amount) DESC, c.claim_no", "status": "c.status, c.claim_no",
+              "oldest": "c.last_updated ASC, c.claim_no"}
+for _k, _order in LIST_SORTS.items():
+    TEMPLATES[f"claims_list__{_k}"] = Template(f"SELECT {_LIST_COLS} {_LIST_FROM}{_LIST_WHERE}ORDER BY {_order} LIMIT :limit OFFSET :offset",
+                                              restricted=("fraud_flag",))
+TEMPLATES["claims_list_count"] = Template(f"SELECT COUNT(*) AS n {_LIST_FROM}{_LIST_WHERE}")
+TEMPLATES["summary_by_status"] = Template(
+    "SELECT c.status AS key, COUNT(*) AS n FROM claims c JOIN policies p ON p.policy_no = c.policy_no "
+    f"WHERE {_SCOPE} GROUP BY c.status ORDER BY n DESC")
+TEMPLATES["summary_by_city"] = Template(
+    "SELECT c.loss_city AS key, COUNT(*) AS n FROM claims c JOIN policies p ON p.policy_no = c.policy_no "
+    f"WHERE {_SCOPE} AND (:status IS NULL OR c.status = :status) GROUP BY c.loss_city ORDER BY n DESC LIMIT 12")
+TEMPLATES["referred_dates"] = Template(
+    "SELECT c.last_updated AS d FROM claims c JOIN policies p ON p.policy_no = c.policy_no "
+    f"WHERE {_SCOPE} AND c.status = 'referred'")
+
 for _name, _t in TEMPLATES.items():  # fail at import if a scoped template forgot its row scope
     if _t.scoped and not (":all_rows" in _t.sql and ":cid" in _t.sql):
         raise RuntimeError(f"template {_name} does not apply the row scope")

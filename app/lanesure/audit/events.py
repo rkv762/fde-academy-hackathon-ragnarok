@@ -21,7 +21,7 @@ from . import chain as _chain
 EVENT_TYPES = frozenset({
     "request.received", "request.rejected", "guard.flag", "auth.decision", "action.refused", "route.chosen", "tool.call",
     "retrieval.run", "calc.run", "cache.lookup", "model.call", "budget.event", "validation.result", "response.sent",
-    "admin.access", "system.config", "ingest.run", "security.alert", "chain.anchor", "credential.check",
+    "admin.access", "system.config", "ingest.run", "security.alert", "chain.anchor", "credential.check", "view.read", "account.action",
 })
 
 TOP_LEVEL = ("resource_type", "resource_ref", "outcome", "reason_code")
@@ -42,7 +42,7 @@ ALLOWED = frozenset({
     # budget, admin, system, ingest, anchors
     "spend_usd", "cap_usd", "day", "endpoint", "actor", "client_hash", "success", "config_fingerprint", "models", "prompts",
     "as_of_date", "data_version", "commit_id", "files_read", "files_skipped", "files_unreadable", "file_hashes", "prev_head",
-    "events", "prev_day", "chain_start", "chain_restarted", "debug_text_logging",
+    "events", "prev_day", "chain_start", "chain_restarted", "debug_text_logging", "page", "page_size", "action", "target",
 })
 
 _SECRET_LIKE = re.compile(r"eyJ[A-Za-z0-9_-]{8,}|\bsk-[A-Za-z0-9_-]{12,}|\bBearer\s+\S+|-----BEGIN", re.I)

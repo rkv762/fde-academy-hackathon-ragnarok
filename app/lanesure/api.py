@@ -253,6 +253,9 @@ def create_app(verifier: Verifier | None = None, settings: Settings | None = Non
 
         app.add_api_route("/auth/login", login, methods=["POST"], include_in_schema=False)
 
+    from .views.routes import register as register_views
+    register_views(app, settings=settings, check=check, limiter=limiter, source_hash=source_hash, unauthorized=unauthorized)
+
     @app.get("/", response_class=HTMLResponse, include_in_schema=False)
     async def demo_page() -> HTMLResponse:
         """The text demo page (T128): static files, no data until a signed token is selected in the page (spec US5)."""
