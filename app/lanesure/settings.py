@@ -81,6 +81,8 @@ class Settings:
     auth_login_ttl_s: int = 3600
     auth_login_failure_limit_per_source: int | None = 10
     auth_login_failure_limit_per_user: int | None = 5
+    docs_auth_user: str = ""
+    docs_auth_password: str = ""
     index_dir: Path = Path(".index")
     log_debug: bool = False
     published_contacts_file: str = ""
@@ -153,6 +155,8 @@ def load_settings() -> Settings:
         auth_login_ttl_s=_int("AUTH_LOGIN_TTL_S", 3600) or 3600,
         auth_login_failure_limit_per_source=_int("AUTH_LOGIN_FAILURE_LIMIT_PER_SOURCE", 10),
         auth_login_failure_limit_per_user=_int("AUTH_LOGIN_FAILURE_LIMIT_PER_USER", 5),
+        docs_auth_user=os.environ.get("DOCS_AUTH_USER", ""),
+        docs_auth_password=os.environ.get("DOCS_AUTH_PASSWORD", ""),
         index_dir=_repo_path(os.environ.get("INDEX_DIR") or ".index"),
         log_debug=_bool("LOG_DEBUG", False),
         published_contacts_file=os.environ.get("PUBLISHED_CONTACTS_FILE", ""),

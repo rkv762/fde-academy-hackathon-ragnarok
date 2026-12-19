@@ -7,6 +7,8 @@ trail only. Tokens and query strings are never logged.
 """
 from __future__ import annotations
 
+import base64
+import binascii
 import hashlib
 import hmac
 import json
@@ -49,6 +51,25 @@ SECURITY_HEADERS = {
     "Referrer-Policy": "no-referrer", "Content-Security-Policy": "default-src 'none'; frame-ancestors 'none'",
 }
 DOCS_CSP = "default-src 'self' https://cdn.jsdelivr.net; img-src 'self' data: https://fastapi.tiangolo.com; style-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; frame-ancestors 'none'"
+DOCS_PATHS = {"/docs", "/docs/oauth2-redirect", "/redoc", "/openapi.json"}
+
+
+def _check_docs_basic_auth(header: str | None, expected_user: str, expected_password: str) -> bool:
+    if not header or len(header) > 1024:
+        return False
+    scheme, sep, encoded = header.partition(" ")
+    if sep != " " or scheme.lower() != "basic" or not encoded.strip():
+        return False
+    try:
+        decoded = base64.b64decode(encoded.strip(), validate=True).decode("utf-8")
+    except (binascii.Error, UnicodeDecodeError):
+        return False
+    user, colon, password = decoded.partition(":")
+    if colon != ":":
+        return False
+    user_ok = hmac.compare_digest(user.encode("utf-8"), expected_user.encode("utf-8"))
+    pw_ok = hmac.compare_digest(password.encode("utf-8"), expected_password.encode("utf-8"))
+    return user_ok and pw_ok
 
 
 def unauthorized() -> JSONResponse:
@@ -133,6 +154,17 @@ def create_app(verifier: Verifier | None = None, settings: Settings | None = Non
         # /health is exempt: the load balancer's health check is plain HTTP inside the network and returns no data
         if settings.enforce_https and request.url.path != "/health" and request.headers.get("x-forwarded-proto", request.url.scheme) != "https":
             return early(request, "HTTPS_REQUIRED", 400, "HTTPS required")
+        if (
+            settings.docs_auth_user
+            and settings.docs_auth_password
+            and request.url.path.rstrip("/") in DOCS_PATHS
+            and not _check_docs_basic_auth(request.headers.get("authorization"), settings.docs_auth_user, settings.docs_auth_password)
+        ):
+            return JSONResponse(
+                _UNAUTHORIZED_BODY,
+                status_code=401,
+                headers={"WWW-Authenticate": 'Basic realm="LaneSure API docs"', **SECURITY_HEADERS},
+            )
         if request.method == "POST":
             length = request.headers.get("content-length")
             max_bytes = stt.MAX_AUDIO_BYTES if request.url.path == "/transcribe" else MAX_BODY_BYTES
