@@ -7,6 +7,7 @@ from __future__ import annotations
 import re
 from datetime import date
 
+from .. import decisions as decision_store
 from ..audit import events as audit
 from ..security import sql
 from ..security.access import Authorisation
@@ -78,7 +79,7 @@ def _amount(engine, tools: ClaimTools, claim: dict):
     return (pay.amount, "calculated", pay) if pay else (None, None, None)
 
 
-def list_claims(engine, auth: Authorisation, params: dict, as_of: date) -> dict:
+def list_claims(engine, auth: Authorisation, params: dict, as_of: date, audit_dir=None) -> dict:
     tools = ClaimTools(engine.conn, auth)
     bound = {"status": params.get("status"), "city": params.get("city"), "garage": params.get("garage"),
              "date_from": params.get("from"), "date_to": params.get("to"),
@@ -98,6 +99,9 @@ def list_claims(engine, auth: Authorisation, params: dict, as_of: date) -> dict:
                 row["approver"] = who
             else:
                 row["approver"] = None
+        if audit_dir is not None and auth.role != "customer":
+            latest = decision_store.latest_decision(audit_dir, row["claim_no"])
+            row["decision_status"] = latest["action"] if latest else None
         items.append(list_row(auth.role, row))
     audit.note("view.read", resource_type="claim_list", outcome="ok", rows_returned=len(items), page=page, page_size=size,
                filters_applied=sorted(k for k in params if k in FILTER_PARAMS))
@@ -115,7 +119,18 @@ def _timeline(claim: dict, surveys: list[dict], payments: list[dict]) -> list[di
     return sorted(ev, key=lambda e: (e["date"] or "", rank.get(e["kind"], 99)))
 
 
-def detail(engine, auth: Authorisation, claim_no: str, as_of: date, clean) -> dict | None:
+def can_role_approve(role: str, required_approver: str | None) -> bool:
+    if not required_approver:
+        return False
+    req = required_approver.lower()
+    if req == "claims executive":
+        return role in ("claims_executive", "claims_manager")
+    if req == "claims manager":
+        return role == "claims_manager"
+    return False  # Head of Claims only
+
+
+def detail(engine, auth: Authorisation, claim_no: str, as_of: date, clean, audit_dir=None) -> dict | None:
     """The claim detail for this caller, or None when it is missing or not theirs (the same to the caller)."""
     tools = ClaimTools(engine.conn, auth)
     claim = tools.claim(claim_no)
@@ -160,9 +175,12 @@ def detail(engine, auth: Authorisation, claim_no: str, as_of: date, clean) -> di
     if "authority" in sections:
         if amount is not None:
             who, basis_text, aout = engine._authority(claim, amount, pay.ctl if pay else False, as_of)
-            out["authority"] = {"who": who, "basis": basis_text, "sources": list(aout.sources)}
+            out["authority"] = {"who": who, "basis": basis_text, "sources": list(aout.sources),
+                                "can_approve": can_role_approve(auth.role, who) and claim["status"] not in ("settled", "rejected")}
         else:
             out["authority"] = None
+    if "decisions" in sections:
+        out["decisions"] = decision_store.list_decisions(audit_dir, claim_no) if audit_dir is not None else []
     if "restricted" in sections:
         findings = [{"source": src(c["file_name"], c["locator"]), "text": clean(c["text"])[0][:900]}
                     for c in getattr(engine.ix, "restricted", []) if c.get("subject_claim_no") == claim_no]

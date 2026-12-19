@@ -1,6 +1,6 @@
 import { h, icon, clear } from "../dom.js";
 import { t } from "../i18n.js";
-import { api, ApiError } from "../api.js";
+import { api, submitDecision, ApiError } from "../api.js";
 import { current } from "../auth.js";
 import { inr, date } from "../format.js";
 import { href } from "../router.js";
@@ -50,6 +50,45 @@ export async function render(container, { params }) {
       h("p", {}, h("span", { class: "chip restricted" }, d.restricted.fraud_flag ? t("detail.fraud_flag") : t("detail.fraud_none"))),
       h("h3", {}, t("detail.findings")),
       d.restricted.findings.length ? d.restricted.findings.map((f) => h("div", { class: "small" }, h("p", {}, f.text), citeButton(f.source))) : h("p", { class: "muted small" }, t("detail.no_findings"))));
+
+    if (staff) {
+      const history = d.decisions || [];
+      const closed = s.status === "settled" || s.status === "rejected";
+      const canApprove = !!(d.authority && d.authority.can_approve);
+      const noteBox = h("textarea", { class: "input", rows: 2, maxlength: 500, placeholder: t("decision.note_ph"), "aria-label": t("decision.note_ph") });
+      const msg = h("div", { class: "hint", role: "status", "aria-live": "polite" });
+      const btns = [];
+      const act = async (action) => {
+        btns.forEach((b) => { b.disabled = true; });
+        msg.textContent = t("decision.saving");
+        try {
+          await submitDecision(no, { action, note: noteBox.value.trim() });
+          await load();
+        } catch (e) {
+          msg.textContent = e instanceof ApiError && e.detail ? e.detail : t("decision.err");
+          btns.forEach((b) => { b.disabled = b.dataset.locked === "1"; });
+        }
+      };
+      const approveBtn = h("button", { class: "btn", type: "button", disabled: !canApprove, "data-locked": canApprove ? "0" : "1", onclick: () => act("approved") }, t("decision.btn_approve"));
+      const escalateBtn = h("button", { class: "btn secondary", type: "button", onclick: () => act("escalated") }, t("decision.btn_escalate"));
+      const rejectBtn = h("button", { class: "btn danger", type: "button", onclick: () => act("rejected") }, t("decision.btn_reject"));
+      btns.push(approveBtn, escalateBtn, rejectBtn);
+      const chipKind = (a) => (a === "approved" ? "ok" : a === "rejected" ? "danger" : "warn");
+      main.append(h("section", { class: "card stack", "aria-labelledby": "dec-h" },
+        h("h2", { id: "dec-h" }, t("decision.title")),
+        h("p", { class: "xs muted" }, t("decision.overlay_note")),
+        d.authority ? h("p", { class: "small" }, t("decision.required", { who: d.authority.who })) : null,
+        history.length ? h("ul", { class: "stack" }, history.map((ev) => h("li", { class: "small" },
+          h("div", { class: "row" }, h("span", { class: "chip " + chipKind(ev.action) }, t(`decision.status.${ev.action}`)),
+            h("b", { class: "mono" }, ev.decided_by), h("span", { class: "muted" }, t(`role.${ev.role}`)),
+            ev.amount != null ? h("span", { class: "num" }, inr(ev.amount)) : null, h("span", { class: "muted" }, ev.decided_at.slice(0, 16).replace("T", " "))),
+          ev.note ? h("div", { class: "muted" }, ev.note) : null))) : h("p", { class: "muted small" }, t("decision.empty")),
+        closed ? h("p", { class: "small muted" }, t("decision.closed")) : h("div", { class: "stack" },
+          noteBox,
+          h("div", { class: "row" }, approveBtn, escalateBtn, rejectBtn),
+          !canApprove && d.authority ? h("p", { class: "xs muted" }, t("decision.cannot_approve", { who: d.authority.who })) : null,
+          msg)));
+    }
 
     const aside = h("aside", { class: "col-aside", id: "aside" }, h("button", { class: "btn ghost sm sheet-close", type: "button", onclick: () => aside.classList.remove("open") }, icon("i-close"), t("common.close")), assistantPanel({ claimNo: no, suggestions: staff ? ["how_much", "why_less", "who_approves", "status"] : ["how_much", "why_less", "status"] }));
     const fab = h("button", { class: "btn assist-fab", type: "button", onclick: () => aside.classList.toggle("open") }, icon("i-ask"), t("assist.open"));

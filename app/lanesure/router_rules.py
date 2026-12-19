@@ -29,6 +29,16 @@ RULES: list[tuple[re.Pattern, str]] = [(re.compile(p, re.I), s) for p, s in [
     (r"\bsummary\s+(batao|bataiye|do|dijiye)\b|\bsummarise\s+karo\b", "summarise"),
     (r"^\s*(aur|or|phir)\b", "and"),
     (r"\baaj\b", "today"),
+    # Devanagari Hindi phrases (from Whisper / hi-IN speech input)
+    (r"(मेरा|मेरे|मेरी|अपना|अपने)\s*(क्लेम|claim)", "my claim"),
+    (r"कितन[ेाी]\s*(क्लेम|claims?)", "how many claims"),
+    (r"क्लेम\s*(की|का)?\s*(स्थिति|हाल|हालत|स्टेटस)|स्टेटस\s*क्या\s*है", "claim status"),
+    (r"कितन[ाेी]\s*(पैसा|रुपये|राशि|अमाउंट|पेमेंट)?\s*(मिलेगा|मिलेगी|मिल\s*सकता\s*है|मिल\s*जायेगा|देगा|देगी|देंगे|बनता|बनेगा|होगा)", "how much will lanesure pay"),
+    (r"कौन\s*(अप्रूव|अप्रुव|मंजूर|approve)\s*कर\s*(सकता|सकती|सकते)", "who can approve"),
+    (r"क्यों", "why"),
+    (r"कम\s*(है|क्यों|हुआ|मिला)", "less"),
+    (r"कितने\s*दिन", "how many days"),
+    (r"आज", "today"),
 ]]
 
 _ENTITIES = [

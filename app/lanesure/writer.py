@@ -76,8 +76,38 @@ def deductible_row(schedule_b_text: str, engine_cc: int) -> str | None:
 
 def payout_text(claim_no: str, pay, why_lower: bool = False, lang: str = "en") -> str:
     """Amount first, then each component with the clause that produced it. Every figure comes from `pay`. `lang` "hi" gives the
-    Hinglish wording; the insurance terms, clause names, claim number and amounts are the same in both."""
+    Hinglish wording and "hi_dev" gives Devanagari Hindi; the insurance terms, clause names, claim number and amounts are identical."""
     hi = lang == "hi"
+    dev = lang == "hi_dev"
+    if dev:
+        head = f"{claim_no} पर payable amount {inr(pay.amount)} है।"
+        parts = []
+        if pay.ctl:
+            parts.append(
+                f"Repair estimate {inr(pay.estimate)} insured value {inr(pay.idv)} के 75% से अधिक है, इसलिए यह constructive total loss है "
+                f"(clause C7): insured value {inr(pay.idv)} में से deductibles {inr(pay.compulsory)} (Schedule B) और {inr(pay.voluntary)} घटाए गए।")
+        else:
+            gap = pay.estimate - pay.amount
+            if why_lower and gap > 0:
+                parts.append(f"Garage estimate {inr(pay.estimate)} है, जो payable amount से {inr(gap)} अधिक है, इन कारणों से।")
+            elif why_lower:
+                parts.append(f"Payable amount garage estimate {inr(pay.estimate)} से कम नहीं है।")
+            for ln in pay.lines:
+                if ln.depreciation:
+                    parts.append(f"{ln.part} ({ln.material}): {inr(ln.part_cost)} माइनस depreciation {inr(ln.depreciation)} ({round(ln.rate * 100)}%, Schedule A)।")
+            parts.append(
+                f"Depreciation के बाद parts {inr(pay.parts_after_dep)} (कुल depreciation {inr(pay.depreciation)}; वाहन की आयु {pay.age_months} पूरे महीने), "
+                f"प्लस labour {inr(pay.labour)}, प्लस consumables {inr(pay.consumables_paid)}, "
+                f"माइनस compulsory deductible {inr(pay.compulsory)} (Schedule B) और voluntary deductible {inr(pay.voluntary)} (clause C8)।")
+            if pay.nil_dep:
+                parts.append("Nil Depreciation लागू है (tyres और batteries को छोड़कर कोई depreciation नहीं; add-on clauses N1 और N2)।")
+            if pay.nil_dep_note:
+                parts.append(f"Nil Depreciation लागू नहीं है: {pay.nil_dep_note}।")
+            if pay.consumables_note:
+                parts.append(f"Consumables {inr(pay.consumables_claimed)} {pay.consumables_note}।")
+            if pay.floored:
+                parts.append("Deductibles क्लेम की बाकी राशि से अधिक हैं, इसलिए राशि nil दिखाई गई है (clause C8)।")
+        return " ".join([head] + parts)
     head = f"{claim_no} par payable amount {inr(pay.amount)} hai." if hi else f"Payable amount on {claim_no}: {inr(pay.amount)}."
     parts = []
     if pay.ctl:

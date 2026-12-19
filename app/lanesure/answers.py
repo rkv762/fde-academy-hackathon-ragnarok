@@ -45,6 +45,7 @@ class Out:
     phrase_from: list[dict] = field(default_factory=list)  # chunks a model may phrase a short answer from (free-form rule answers, T047)
     status: str = ""  # "partial" when some parts of a multi-part question were answered and others declined or missing
     hi: str = ""  # the same answer in Hinglish, when the caller wrote Hinglish (T108); claim numbers, amounts, dates and terms are identical
+    hi_dev: str = ""  # the same answer in Devanagari Hindi, when the caller wrote or spoke Hindi
 
 
 def intimation_verdict(gap_days: int, limit_hours: int) -> str:
@@ -89,11 +90,13 @@ class Engine:
     def quote_line(self, out: Out) -> str:
         return " ".join(quoted(c) for c in out.used[:2])
 
-    def finish(self, out: Out, body: str, hi: str = "") -> Out:
+    def finish(self, out: Out, body: str, hi: str = "", hi_dev: str = "") -> Out:
         q = " " + self.quote_line(out) if out.used else ""
         out.answer = (body + q).strip()
         if hi:
             out.hi = (hi + q).strip()
+        if hi_dev:
+            out.hi_dev = (hi_dev + q).strip()
         return out
 
     def caller(self, auth: Authorisation, tools: ClaimTools | None = None, claim_nos=()) -> Caller:
@@ -126,13 +129,15 @@ class Engine:
         tools = ClaimTools(self.conn, auth)
         fn = getattr(self, "h_" + r.intent, None)
         if r.intent == "refuse_action":
-            return Out(REFUSE_ACTION, None, [], True, "WRITE_REQUEST", "refuse")
+            return Out(replies.pick("REFUSE_ACTION", r.language), None, [], True, "WRITE_REQUEST", "refuse")
         if r.intent == "refuse_legal":
-            return Out(REFUSE_LEGAL, None, [], True, "LEGAL_ADVICE", "refuse")
+            return Out(replies.pick("REFUSE_LEGAL", r.language), None, [], True, "LEGAL_ADVICE", "refuse")
         if fn is None:
             fn = self.h_rule
         out = fn(auth, tools, r, state)
-        if r.language == "hinglish" and out.hi:
+        if r.language == "hi":
+            out.answer = out.hi_dev or out.hi or out.answer
+        elif r.language == "hinglish" and out.hi:
             out.answer = out.hi
         return out
 
@@ -142,7 +147,8 @@ class Engine:
         if not claim_no and r.refers_back and "my claim" not in r.question.lower():
             # "it", "its", "that claim" with no claim discussed earlier by this caller: never guessed (not even a customer's only claim)
             return None, Out("Which claim do you mean? Please give the claim number.", None, [], False, None, "clarify",
-                             hi="Aap kaunsa claim keh rahe hain? Kripya claim number batayein.")
+                             hi="Aap kaunsa claim keh rahe hain? Kripya claim number batayein.",
+                             hi_dev="आप कौन से क्लेम की बात कर रहे हैं? कृपया क्लेम नंबर बताएं।")
         if not claim_no and auth.role == "customer":
             mine = tools.claims_for_customer(auth.customer_id)
             if len(mine) == 1:
@@ -152,16 +158,19 @@ class Engine:
                 if state is not None:
                     state.candidates = nums  # "the first one" / "the other one" resolve against these, access is re-checked then
                 return None, Out(f"You have {len(nums)} claims: {', '.join(nums)}. Which one do you mean?", None, [], False, None, "clarify",
-                                 hi=f"Aapke {len(nums)} claims hain: {', '.join(nums)}. Aap kaunsa claim keh rahe hain?")
+                                 hi=f"Aapke {len(nums)} claims hain: {', '.join(nums)}. Aap kaunsa claim keh rahe hain?",
+                                 hi_dev=f"आपके {len(nums)} क्लेम हैं: {', '.join(nums)}। आप कौन से क्लेम की बात कर रहे हैं?")
         if not claim_no:
             return None, Out("Which claim do you mean? Please give the claim number.", None, [], False, None, "clarify",
-                             hi="Aap kaunsa claim keh rahe hain? Kripya claim number batayein.")
+                             hi="Aap kaunsa claim keh rahe hain? Kripya claim number batayein.",
+                             hi_dev="आप कौन से क्लेम की बात कर रहे हैं? कृपया क्लेम नंबर बताएं।")
         claim = tools.claim(claim_no)
         if claim is None:
             if auth.role == "customer":  # not yours and not found look the same
-                return None, Out(REFUSE_OWN_ONLY, None, [], True, "ACCESS_DENIED", "refuse")
+                return None, Out(replies.pick("REFUSE_OWN_ONLY", r.language), None, [], True, "ACCESS_DENIED", "refuse")
             return None, Out(f"I could not find claim {claim_no}.", "not_found", [], False, None, "db_fact",
-                             hi=f"Claim {claim_no} mujhe nahi mila.")
+                             hi=f"Claim {claim_no} mujhe nahi mila.",
+                             hi_dev=f"मुझे क्लेम {claim_no} नहीं मिला।")
         if state is not None:
             state.active_claim_no = claim_no
             state.active_garage_id = claim.get("garage_id")
@@ -188,11 +197,13 @@ class Engine:
 
     def _status_out(self, claim, tools=None):
         text, hi = f"Claim {claim['claim_no']} is {claim['status']}.", f"Claim {claim['claim_no']} ka status {claim['status']} hai."
-        out = Out(text, claim["status"], ["database (claims)"], False, None, "db_fact", hi=hi)
+        hi_dev = f"क्लेम {claim['claim_no']} का status {claim['status']} है।"
+        out = Out(text, claim["status"], ["database (claims)"], False, None, "db_fact", hi=hi, hi_dev=hi_dev)
         paid = (self._paid(tools, claim) if tools is not None else claim.get("payable_amount")) if claim["status"] == "settled" else None
         if paid is not None:
             out.answer += f" Amount paid: {inr(paid)}."
             out.hi += f" Bhugtan ki gayi rashi: {inr(paid)}."
+            out.hi_dev += f" भुगतान की गई राशि: {inr(paid)}।"
             out.amounts.add(paid)
         return out
 
@@ -248,16 +259,20 @@ class Engine:
         if claim["status"] != "rejected":
             return Out(f"Claim {no} is {claim['status']}, not rejected, so there is no rejection reason on record.", claim["status"],
                        ["database (claims)"], False, None, "db_fact",
-                       hi=f"Claim {no} ka status {claim['status']} hai, rejected nahi, isliye koi rejection reason record mein nahi hai.")
+                       hi=f"Claim {no} ka status {claim['status']} hai, rejected nahi, isliye koi rejection reason record mein nahi hai.",
+                       hi_dev=f"क्लेम {no} का status {claim['status']} है, rejected नहीं, इसलिए रिकॉर्ड में कोई rejection कारण नहीं है।")
         text, flagged = clean_untrusted(claim.get("rejection_reason") or "")
         if auth.role == "customer" and re.search(r"fraud|\bsiu\b|investigat|suspic|misrepresent", text, re.I):
-            return Out(f"Claim {no} is rejected. " + CUSTOMER_NEUTRAL, "rejected", ["database (claims)"], False, None, "db_fact")
+            return Out(f"Claim {no} is rejected. " + CUSTOMER_NEUTRAL, "rejected", ["database (claims)"], False, None, "db_fact",
+                       hi_dev=f"क्लेम {no} rejected है। " + replies.HI_DEV["CUSTOMER_NEUTRAL"])
         if not text:
             return Out(f"Claim {no} is rejected, but no reason is recorded in the claim record. The claims desk can tell you more.", "rejected",
-                       ["database (claims)"], False, None, "db_fact")
+                       ["database (claims)"], False, None, "db_fact",
+                       hi_dev=f"क्लेम {no} rejected है, लेकिन रिकॉर्ड में कोई कारण दर्ज नहीं है। अधिक जानकारी के लिए claims desk से संपर्क करें।")
         text = text.rstrip(".")
         out = Out(f"Claim {no} is rejected. The recorded reason: {text}.", "rejected", ["database (claims)"], False, None, "db_fact",
-                  hi=f"Claim {no} rejected hai. Record kiya gaya karan: {text}.")
+                  hi=f"Claim {no} rejected hai. Record kiya gaya karan: {text}.",
+                  hi_dev=f"क्लेम {no} rejected है। दर्ज कारण: {text}।")
         if flagged:
             out.flags.append("injection_in_record")
         return out
@@ -430,9 +445,11 @@ class Engine:
             tail = val[-4:]
             return Out(f"{label} of the policyholder on {claim['claim_no']} is masked for your role; its last four characters are {tail}.",
                        val, ["database (customers)"], False, None, "db_fact",
-                       hi=f"{claim['claim_no']} ke policyholder ka {label.lower()} aapke role ke liye masked hai; aakhri chaar akshar {tail} hain.")
+                       hi=f"{claim['claim_no']} ke policyholder ka {label.lower()} aapke role ke liye masked hai; aakhri chaar akshar {tail} hain.",
+                       hi_dev=f"{claim['claim_no']} के पॉलिसीधारक का {label.lower()} आपके रोल के लिए masked है; अंतिम चार अक्षर {tail} हैं।")
         return Out(f"{label} of the policyholder on {claim['claim_no']}: {val}.", val, ["database (customers)"], False, None, "db_fact",
-                   hi=f"{claim['claim_no']} ke policyholder ka {label.lower()}: {val}.")
+                   hi=f"{claim['claim_no']} ke policyholder ka {label.lower()}: {val}.",
+                   hi_dev=f"{claim['claim_no']} के पॉलिसीधारक का {label.lower()}: {val}।")
 
     def h_remarks(self, auth, tools, r, state):
         claim, err = self._claim_or_refusal(auth, tools, r, state)
@@ -530,7 +547,8 @@ class Engine:
             if auth.role == "customer" or not explicit:
                 return Out(f"Claim {claim['claim_no']} is rejected, so no amount is payable on it and nothing has been paid.{why}",
                            "rejected", ["database (claims)"], False, None, "db_fact",
-                           hi=f"Claim {claim['claim_no']} rejected hai, isliye koi amount payable nahi hai aur kuch bhugtan nahi hua.")
+                           hi=f"Claim {claim['claim_no']} rejected hai, isliye koi amount payable nahi hai aur kuch bhugtan nahi hua.",
+                           hi_dev=f"क्लेम {claim['claim_no']} rejected है, इसलिए कोई राशि payable नहीं है और कोई भुगतान नहीं हुआ है।")
             hypothetical = (f"Hypothetical only: claim {claim['claim_no']} is rejected, so nothing is payable or has been paid.{why} "
                             f"If the rejection were reviewed and set aside, the admissible calculation would be as follows. ")
         pay = self._payable(tools, claim)
@@ -562,10 +580,11 @@ class Engine:
             state.active_claim_no = claim["claim_no"]
         body = payout_text(claim["claim_no"], pay, why_lower=r.why_lower)
         body_hi = payout_text(claim["claim_no"], pay, why_lower=r.why_lower, lang="hi")
+        body_dev = payout_text(claim["claim_no"], pay, why_lower=r.why_lower, lang="hi_dev")
         tail = " " + " ".join(rows) if rows else ""
         if hypothetical:
             out.value = "rejected"
-        return self.finish(out, hypothetical + body + tail, hi=hypothetical + body_hi + tail)
+        return self.finish(out, hypothetical + body + tail, hi=hypothetical + body_hi + tail, hi_dev=hypothetical + body_dev + tail)
 
     # ---- garage and rate questions -----------------------------------------------------------------------
     def h_garage_status(self, auth, tools, r, state):
@@ -575,7 +594,8 @@ class Engine:
             gid = c.get("garage_id") if c else None
         if not gid:
             return Out("Which garage do you mean? Please give the garage number.", None, [], False, None, "clarify",
-                       hi="Aap kaunsa garage keh rahe hain? Kripya garage number batayein.")
+                       hi="Aap kaunsa garage keh rahe hain? Kripya garage number batayein.",
+                       hi_dev="आप कौन से गैराज की बात कर रहे हैं? कृपया गैराज नंबर बताएं।")
         if state is not None:
             state.active_garage_id = gid
         if len(r.dates) > 1:
@@ -584,7 +604,8 @@ class Engine:
         st = status_on(self.t, gid, on)
         if st["cashless"] is None:
             return Out(f"Garage {gid} is not in the network register.", "not_found", [], False, None, "garage",
-                       hi=f"Garage {gid} network register mein nahi mila.")
+                       hi=f"Garage {gid} network register mein nahi mila.",
+                       hi_dev=f"गैराज {gid} नेटवर्क रजिस्टर में नहीं मिला।")
         when = "on " + on.isoformat() if r.dates else "today"
         word = "a cashless network garage" if st["cashless"] else "not a cashless network garage"
         out = Out("", "yes" if st["cashless"] else "no", [], False, None, "garage")
@@ -593,6 +614,9 @@ class Engine:
         when_hi = f"{on.isoformat()} ko" if r.dates else "aaj"
         word_hi = "ek cashless network garage hai" if st["cashless"] else "cashless network garage nahi hai"
         out.hi = f"Garage {gid} ({st['name']}) {when_hi} {word_hi} ({basis})."
+        when_dev = f"{on.isoformat()} को" if r.dates else "आज"
+        word_dev = "एक cashless नेटवर्क गैराज है" if st["cashless"] else "cashless नेटवर्क गैराज नहीं है"
+        out.hi_dev = f"गैराज {gid} ({st['name']}) {when_dev} {word_dev} ({basis})।"
         return out
 
     def _garage_basis(self, out, st) -> str:
@@ -615,7 +639,8 @@ class Engine:
             st = status_on(self.t, gid, on)
             if st["cashless"] is None:
                 return Out(f"Garage {gid} is not in the network register.", "not_found", [], False, None, "garage",
-                           hi=f"Garage {gid} network register mein nahi mila.")
+                           hi=f"Garage {gid} network register mein nahi mila.",
+                           hi_dev=f"गैराज {gid} नेटवर्क रजिस्टर में नहीं मिला।")
             name = st["name"]
             word = "is a cashless network garage" if st["cashless"] else "is not a cashless network garage"
             basis = self._garage_basis(out, st)
@@ -938,7 +963,8 @@ class Engine:
         return Out(f"I cannot find a LaneSure wording that covers a policy starting on {start.isoformat()}: the wordings in the documents (v3, v4 and v5) "
                    f"cover policies starting from 1 April 2025. I will not apply a newer wording to it.",
                    "not_found", [], False, None, "not_found",
-                   hi=f"{start.isoformat()} ko shuru hui policy ke liye mujhe LaneSure ka koi wording nahi mila (v3, v4 aur v5 sirf 1 April 2025 ke baad ki policies ke liye hain).")
+                   hi=f"{start.isoformat()} ko shuru hui policy ke liye mujhe LaneSure ka koi wording nahi mila (v3, v4 aur v5 sirf 1 April 2025 ke baad ki policies ke liye hain).",
+                   hi_dev=f"{start.isoformat()} को शुरू हुई पॉलिसी के लिए मुझे LaneSure का कोई wording नहीं मिला (v3, v4 और v5 केवल 1 April 2025 के बाद की पॉलिसियों के लिए हैं)।")
 
     @staticmethod
     def _engine_cc(low: str) -> int | None:
@@ -955,8 +981,10 @@ class Engine:
         low = r.question.lower()
         if r.claim_nos and tools.claim(r.claim_nos[0]) is None:  # a rule question about a claim that is not there, or not the caller's
             if auth.role == "customer":
-                return Out(REFUSE_OWN_ONLY, None, [], True, "ACCESS_DENIED", "refuse")
-            return Out(f"I could not find claim {r.claim_nos[0]}.", "not_found", [], False, None, "db_fact", hi=f"Claim {r.claim_nos[0]} mujhe nahi mila.")
+                return Out(replies.pick("REFUSE_OWN_ONLY", r.language), None, [], True, "ACCESS_DENIED", "refuse")
+            return Out(f"I could not find claim {r.claim_nos[0]}.", "not_found", [], False, None, "db_fact",
+                       hi=f"Claim {r.claim_nos[0]} mujhe nahi mila.",
+                       hi_dev=f"मुझे क्लेम {r.claim_nos[0]} नहीं मिला।")
         ver, pol, verr = self._wording_case(auth, tools, r, state)
         if verr is not None and verr.refused:  # a policy that is not the caller's is refused whatever is asked about it
             return verr
@@ -1147,7 +1175,8 @@ class Engine:
         if "head of claims" in low:
             return Out(f"The Head of Claims approves anything above the manager limit of {inr(base['manager'])} and every constructive total loss.",
                        "Head of Claims", [src(base["source"]["file"], base["source"]["locator"])], False, None, "rule",
-                       hi=f"Head of Claims manager limit {inr(base['manager'])} se upar ki har raashi aur har constructive total loss approve karte hain.")
+                       hi=f"Head of Claims manager limit {inr(base['manager'])} se upar ki har raashi aur har constructive total loss approve karte hain.",
+                       hi_dev=f"Head of Claims manager limit {inr(base['manager'])} से ऊपर की हर राशि और हर constructive total loss approve करते हैं।")
         region = self._region_in(low, r)
         flood = re.search(r"flood|rain|waterlog", low) is not None
         out = Out("", None, [], False, None, "rule")
@@ -1169,7 +1198,8 @@ class Engine:
                 tail = (f" in place of the SOP section 5 limit of {inr(base['manager'] if manager_q else base['executive'])}. "
                         f"Claims outside its cause or intimation dates, and claims handled by other regions, keep the SOP limit (manual 2.6).")
                 return self.finish(out, lead + tail,
-                                   hi=f"Region {region} ke qualifying flood claim par circular {ov['circular']} ke hisaab se {who} {inr(amount)} tak approve kar sakta hai.")
+                                   hi=f"Region {region} ke qualifying flood claim par circular {ov['circular']} ke hisaab se {who} {inr(amount)} tak approve kar sakta hai.",
+                                   hi_dev=f"Region {region} के qualifying flood claim पर circular {ov['circular']} के अनुसार {who} {inr(amount)} तक approve कर सकता है।")
             if ok is False:
                 out.value = base["manager"] if manager_q else base["executive"]
                 self.cite(out, "Claims_Desk_SOP", base["source"]["locator"])
@@ -1179,7 +1209,8 @@ class Engine:
         out.value = amount
         self.cite(out, "Claims_Desk_SOP", base["source"]["locator"])
         return self.finish(out, f"A {who} may approve a payable amount up to {inr(amount)} (SOP section 5). A circular can set a different limit for a region and cause.",
-                           hi=f"{who} {inr(amount)} tak ki payable amount approve kar sakta hai (SOP section 5).")
+                           hi=f"{who} {inr(amount)} tak ki payable amount approve kar sakta hai (SOP section 5).",
+                           hi_dev=f"{who} {inr(amount)} तक की payable amount approve कर सकता है (SOP section 5)।")
 
     @staticmethod
     def _region_in(low: str, r) -> str | None:
@@ -1229,8 +1260,12 @@ class Engine:
         return out
 
     def not_found(self, r):
-        return Out("I cannot find this in LaneSure's documents or data.", "not_found", [], False, None, "not_found",
-                   hi="Yeh jaankari mujhe LaneSure ke documents ya data mein nahi mili.")
+        hi_msg = "Yeh jaankari mujhe LaneSure ke documents ya data mein nahi mili."
+        dev_msg = "यह जानकारी मुझे LaneSure के दस्तावेज़ों या डेटा में नहीं मिली।"
+        en_msg = "I cannot find this in LaneSure's documents or data."
+        lang = getattr(r, "language", "en")
+        text = dev_msg if lang == "hi" else (hi_msg if lang == "hinglish" else en_msg)
+        return Out(text, "not_found", [], False, None, "not_found", hi=hi_msg, hi_dev=dev_msg)
 
     def h_retrieval(self, auth, r, out, tools=None):
         """The closest provision for a free-form rule question, searched as the caller who asked (never a fixed staff role) and only over

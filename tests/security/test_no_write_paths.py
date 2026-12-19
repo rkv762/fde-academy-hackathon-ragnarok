@@ -19,7 +19,8 @@ def test_only_ask_accepts_a_body_and_every_data_route_is_read_only(env):
         methods = getattr(route, "methods", None) or set()
         writes = methods - {"GET", "HEAD", "OPTIONS"}
         if writes:
-            assert route.path == "/ask" and writes == {"POST"}, (route.path, writes)
+            # /transcribe is in-memory STT; /view/claims/{claim_no}/decision writes only to the separate decision ledger overlay (claims.db stays read-only).
+            assert route.path in ("/ask", "/transcribe", "/view/claims/{claim_no}/decision") and writes == {"POST"}, (route.path, writes)
     for path in ("/audit/events", "/audit/verify", "/audit/usage", "/logs", "/health", "/"):
         for verb in ("post", "put", "patch", "delete"):
             assert getattr(env.client, verb)(path).status_code in (401, 404, 405, 415), (verb, path)

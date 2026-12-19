@@ -11,6 +11,10 @@
       "destination": "https://ragnarok.techhub360.online/ask"
     },
     {
+      "source": "/transcribe",
+      "destination": "https://ragnarok.techhub360.online/transcribe"
+    },
+    {
       "source": "/health",
       "destination": "https://ragnarok.techhub360.online/health"
     },

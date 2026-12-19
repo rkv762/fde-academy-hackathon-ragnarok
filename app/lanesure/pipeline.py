@@ -102,7 +102,8 @@ def stage_guard(ctx: RequestContext) -> None:
     if verdict.kind:
         name, code = _GUARD_REPLIES[verdict.kind]
         audit.note("action.refused", outcome="refused", intent=verdict.kind, reason_code=code)
-        language = "hinglish" if detect_language(ctx.question) == "hinglish" or guard.HINGLISH_ACTION.search(ctx.question) else "en"
+        det = detect_language(ctx.question)
+        language = "hi" if det == "hi" else ("hinglish" if det == "hinglish" or guard.HINGLISH_ACTION.search(ctx.question) else "en")
         ctx.finish(envelope(replies.pick(name, language), None, [], True), "refuse", code)
 
 
@@ -156,14 +157,21 @@ def stage_route(ctx: RequestContext) -> None:
     audit.note("route.chosen", route=r.intent, router="rules", intent=r.intent, language=r.language)
     if ctx.routed.invalid_dates:
         bad = ", ".join(ctx.routed.invalid_dates)
-        msg = (f"{bad} ek valid date nahi hai (woh din calendar mein nahi hota). Kripya sahi date batayein, jaise 5 December 2026."
-               if ctx.routed.language == "hinglish" else
-               f"{bad} is not a valid date: that day does not exist. Please give a real date, for example 5 December 2026.")
+        if ctx.routed.language == "hi":
+            msg = f"{bad} एक वैध तारीख नहीं है (यह दिन कैलेंडर में नहीं होता)। कृपया सही तारीख बताएं, जैसे 5 December 2026।"
+        elif ctx.routed.language == "hinglish":
+            msg = f"{bad} ek valid date nahi hai (woh din calendar mein nahi hota). Kripya sahi date batayein, jaise 5 December 2026."
+        else:
+            msg = f"{bad} is not a valid date: that day does not exist. Please give a real date, for example 5 December 2026."
         ctx.finish(envelope(msg, None, [], False), "clarify")
         return
     if ctx.routed.unresolved_date:
-        msg = ("Aap kaunsi date keh rahe hain? Kripya din batayein, jaise 5 December 2026." if ctx.routed.language == "hinglish"
-               else "Which date do you mean? Please give the day, for example 5 December 2026.")
+        if ctx.routed.language == "hi":
+            msg = "आप कौन सी तारीख कह रहे हैं? कृपया दिन बताएं, जैसे 5 December 2026।"
+        elif ctx.routed.language == "hinglish":
+            msg = "Aap kaunsi date keh rahe hain? Kripya din batayein, jaise 5 December 2026."
+        else:
+            msg = "Which date do you mean? Please give the day, for example 5 December 2026."
         ctx.finish(envelope(msg, None, [], False), "clarify")
 
 
@@ -202,7 +210,7 @@ def _phrase(ctx: RequestContext, out) -> bool:
         sentence, res = phrase_rule(ctx.models, ctx.question, chunks, time_left_s=ctx.time_left())
     except LimitReached:
         ctx.limit_reached = True
-        ctx.finish(envelope(replies.LIMIT_REACHED), "limit_reached", "LIMIT_REACHED")
+        ctx.finish(envelope(replies.pick("LIMIT_REACHED", ctx.routed.language)), "limit_reached", "LIMIT_REACHED")
         return True
     except (ModelUnavailable, InvalidModelOutput):
         return False

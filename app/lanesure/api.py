@@ -19,6 +19,7 @@ from pathlib import Path
 from typing import Callable
 
 from fastapi import FastAPI, Request
+from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import HTMLResponse, JSONResponse, Response
 from pydantic import ValidationError
 from starlette.exceptions import HTTPException as StarletteHTTPException
@@ -35,6 +36,7 @@ from .schemas import AskRequest, envelope
 from .security.access import IdentityMismatch, InvalidRole, authorisation_from_credential
 from .security.limits import RateLimiter
 from .settings import Settings, load_settings
+from . import stt
 
 Verifier = Callable[..., Credential]
 
@@ -133,9 +135,12 @@ def create_app(verifier: Verifier | None = None, settings: Settings | None = Non
             return early(request, "HTTPS_REQUIRED", 400, "HTTPS required")
         if request.method == "POST":
             length = request.headers.get("content-length")
-            if length and length.isdigit() and int(length) > MAX_BODY_BYTES:
+            max_bytes = stt.MAX_AUDIO_BYTES if request.url.path == "/transcribe" else MAX_BODY_BYTES
+            if length and length.isdigit() and int(length) > max_bytes:
                 return early(request, "REQUEST_TOO_LARGE", 413, "Request too large")
             if request.url.path in ("/ask", "/auth/login") and "application/json" not in request.headers.get("content-type", ""):
+                return early(request, "UNSUPPORTED_MEDIA_TYPE", 415, "Unsupported media type")
+            if request.url.path == "/transcribe" and not request.headers.get("content-type", "").lower().startswith("audio/"):
                 return early(request, "UNSUPPORTED_MEDIA_TYPE", 415, "Unsupported media type")
         response = await call_next(request)
         for k, v in SECURITY_HEADERS.items():
@@ -347,6 +352,47 @@ def create_app(verifier: Verifier | None = None, settings: Settings | None = Non
         extra = {"context_claim_no": body.context.claim_no} if body.context and body.context.claim_no else {}  # only when the UI sent a hint
         env = await app.state.pipeline.handle(auth, body.question, body.conversation_id, request_id, **extra)
         return JSONResponse(env.model_dump(), headers={**NO_STORE, "X-Answer-Status": getattr(env, "status", "answered")})
+
+    @app.post("/transcribe", include_in_schema=False)
+    async def transcribe(request: Request) -> JSONResponse:
+        request_id = uuid.uuid4().hex
+        token = audit.begin(settings.audit_dir, request_id, salt=settings.log_salt, hash_resources=settings.audit_hash_resources)
+        try:
+            resp = await _transcribe(request)
+        finally:
+            audit.end(token)
+        resp.headers["X-Request-Id"] = request_id
+        return resp
+
+    async def _transcribe(request: Request) -> JSONResponse:
+        started = time.monotonic()
+        credential = check(request, "/transcribe", ("user", "application"), "ask",
+                           on_fail=lambda: audit.emit(None, "request.rejected", outcome="rejected", reason_code="UNAUTHORIZED", http_status=401))
+        if credential is None:
+            audit.emit(None, "response.sent", outcome="rejected", reason_code="UNAUTHORIZED", route="/transcribe", refused=False,
+                       http_status=401, latency_ms=int((time.monotonic() - started) * 1000))
+            return unauthorized()
+        if not limiter.allow(f"{credential.typ}:{credential.sub}", source_hash(request)):
+            audit.emit(settings.audit_dir, "security.alert", kind="rate_limited", route="/transcribe", token_type=credential.typ,
+                       application=credential.sub if credential.typ == "application" else None)
+            return rejected("RATE_LIMITED", 429, started, JSONResponse({"detail": "Rate limited"}, status_code=429,
+                                                                       headers={"Retry-After": "30", **NO_STORE}))
+        chunks = bytearray()
+        async for chunk in request.stream():
+            chunks.extend(chunk)
+            if len(chunks) > stt.MAX_AUDIO_BYTES:
+                return rejected("REQUEST_TOO_LARGE", 413, started, JSONResponse({"detail": "Audio too large"}, status_code=413, headers=NO_STORE))
+        if not chunks:
+            return rejected("INVALID_REQUEST", 422, started, JSONResponse({"detail": "Empty audio"}, status_code=422, headers=NO_STORE))
+        try:
+            res = await run_in_threadpool(stt.transcribe_audio, bytes(chunks), settings.whisper_model)
+        except stt.AudioDecodeError:
+            return rejected("INVALID_AUDIO", 422, started, JSONResponse({"detail": "Invalid audio"}, status_code=422, headers=NO_STORE))
+        except stt.SttUnavailableError:
+            return rejected("STT_UNAVAILABLE", 503, started, JSONResponse({"detail": "Speech transcription is not available"}, status_code=503, headers=NO_STORE))
+        audit.emit(None, "response.sent", outcome="ok", route="/transcribe", language=res.language, refused=False, http_status=200,
+                   latency_ms=int((time.monotonic() - started) * 1000))
+        return JSONResponse({"text": res.text, "language": res.language, "language_probability": res.language_probability}, headers=NO_STORE)
 
     @app.get("/source")
     async def source(request: Request) -> JSONResponse:

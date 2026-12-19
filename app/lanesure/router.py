@@ -90,7 +90,12 @@ def parse_dates_detail(text: str, today: date) -> tuple[list[date], bool, list[s
     return out, unresolved, bad
 
 
+_DEVANAGARI = re.compile(r"[\u0900-\u097F]")
+
+
 def detect_language(text: str) -> str:
+    if _DEVANAGARI.search(text):
+        return "hi"
     words = re.findall(r"[a-z]+", text.lower())
     hits = sum(1 for w in words if w in _HINGLISH)
     return "hinglish" if hits >= 2 else "en"
@@ -100,7 +105,7 @@ def route(question: str, today: date = date(2026, 12, 18), claim_context: bool =
     q = question.strip()
     low = q.lower()
     r = Routed(question=q, as_of=today, language=detect_language(q))
-    if r.language == "hinglish":  # the intent rules read the English phrasing; entities are read from the original text
+    if r.language in ("hinglish", "hi"):  # the intent rules read the English phrasing; entities are read from the original text
         norm = normalise(q)
         if preserved(q, norm):
             low = norm

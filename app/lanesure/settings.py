@@ -84,6 +84,7 @@ class Settings:
     index_dir: Path = Path(".index")
     log_debug: bool = False
     published_contacts_file: str = ""
+    whisper_model: str = "small"
 
     @property
     def db_path(self) -> Path:
@@ -155,6 +156,7 @@ def load_settings() -> Settings:
         index_dir=_repo_path(os.environ.get("INDEX_DIR") or ".index"),
         log_debug=_bool("LOG_DEBUG", False),
         published_contacts_file=os.environ.get("PUBLISHED_CONTACTS_FILE", ""),
+        whisper_model=os.environ.get("WHISPER_MODEL", "").strip() or "small",
     )
 
 
