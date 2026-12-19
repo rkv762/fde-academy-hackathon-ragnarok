@@ -9,7 +9,7 @@ An AI assistant for LaneSure General Insurance's claims desk: customers, claims 
 | | |
 |---|---|
 | Repository | https://github.com/rkv762/fde-academy-hackathon-ragnarok (public) |
-| Live assistant | **TBD**: `https://YOUR-URL/ask` (API) and `https://YOUR-URL/docs` (try it); web page at the same host |
+| Live assistant | https://ragnarok.techhub360.online/app (web app) · https://ragnarok.techhub360.online/ask (API) · https://ragnarok.techhub360.online/docs (API docs) |
 | Video walkthrough | **TBD**: link, 8 to 10 minutes, see [hackathon/VIDEO.md](hackathon/VIDEO.md) |
 | Team | Randhir Kumar Verma ([@rkv762](https://github.com/rkv762)), Vijay Kulkarni, Shriprakash Singh, Phani Sai (handles TBD), see [TEAM.md](TEAM.md) |
 
