@@ -1274,13 +1274,20 @@ class Engine:
         caller = self.caller(auth, tools, r.claim_nos) if auth is not None else Caller("customer", "", frozenset(), False)
         hits = self.ix.search(r.question, caller, r.as_of, None, k=12)
         scope = set(r.claim_nos)
-        hits = [h for h in hits if h.chunk["doc_type"] not in CASE_RECORD_TYPES
-                and (not h.chunk.get("subject_claim_no") or h.chunk["subject_claim_no"] in scope)
-                and not h.chunk.get("subject_customer_id")][:5]
+        def _rule_ok(h):
+            c = h.chunk
+            return (c["doc_type"] not in CASE_RECORD_TYPES
+                    and (not c.get("subject_claim_no") or c["subject_claim_no"] in scope)
+                    and not c.get("subject_customer_id"))
+        hits = [h for h in hits if _rule_ok(h)]
         if not hits:
             return self.not_found(r)
         from .retrieval.index import coverage
         if coverage(r.question, hits) < 0.5:
+            return self.not_found(r)
+        hits, conflict_pairs = expand(self.ix, hits, caller, r.as_of, None)
+        hits = [h for h in hits if _rule_ok(h)][:5]
+        if not hits:
             return self.not_found(r)
         top = hits[0].chunk
         out = Out("", None, [src(top["file_name"], top["locator"])], False, None, "rule", [top])
@@ -1289,7 +1296,9 @@ class Engine:
             s = src(h.chunk["file_name"], h.chunk["locator"])
             if s not in out.sources:
                 out.sources.append(s)
-        return self.finish(out, "The closest provision is")
+        lead = ("The sources conflict on this point; the closest provisions are"
+                if conflict_pairs else "The closest provision is")
+        return self.finish(out, lead)
 
     def h_clarify(self, auth, tools, r, state):
         return Out("Which claim do you mean? Please give the claim number.", None, [], False, None, "clarify")

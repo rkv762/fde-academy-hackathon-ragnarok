@@ -477,7 +477,7 @@ def create_app(verifier: Verifier | None = None, settings: Settings | None = Non
         h = audit.caller_hash(settings.log_salt, uid) if uid else ""
         ids = []
         for e in audit_chain.read_events(settings.audit_dir):
-            if h and e.get("caller_hash") == h and e["type"] == "request.received" and e["request_id"] not in ids:
+            if h and e.get("caller_hash") == h and e["type"] in ("request.received", "claim.decision") and e["request_id"] not in ids:
                 ids.append(e["request_id"])
         return {"caller_hash": h, "requests": ids[-_limit(request):]}
 
