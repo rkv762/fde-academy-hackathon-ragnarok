@@ -3,124 +3,264 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>LaneSure Claims Desk Assistant</title>
+<title>LaneSure Claims Desk — Sign In</title>
 <style>
-  :root { --ink:#1b2430; --muted:#5b6675; --line:#d9dee5; --bg:#f5f7fa; --card:#fff; --accent:#0b5cad; --ok:#1d7a46; --bad:#b3261e; --warn:#8a5a00; }
-  * { box-sizing: border-box; }
-  body { margin:0; font:15px/1.5 system-ui,-apple-system,Segoe UI,Roboto,sans-serif; color:var(--ink); background:var(--bg); }
-  header { background:#12304f; color:#fff; padding:14px 20px; }
-  header h1 { margin:0; font-size:18px; font-weight:600; }
-  header p { margin:2px 0 0; font-size:13px; opacity:.8; }
-  main { max-width:880px; margin:18px auto; padding:0 16px 60px; display:grid; gap:14px; }
-  section { background:var(--card); border:1px solid var(--line); border-radius:8px; padding:14px 16px; }
-  h2 { margin:0 0 8px; font-size:14px; text-transform:uppercase; letter-spacing:.04em; color:var(--muted); }
-  label { font-size:13px; color:var(--muted); display:block; margin-bottom:3px; }
-  select, input[type=text], input[type=password], textarea { width:100%; font:inherit; padding:8px 10px; border:1px solid var(--line); border-radius:6px; background:#fff; color:var(--ink); }
-  textarea { min-height:76px; resize:vertical; }
-  button { font:inherit; padding:8px 14px; border:1px solid var(--accent); background:var(--accent); color:#fff; border-radius:6px; cursor:pointer; }
-  button.secondary { background:#fff; color:var(--accent); }
-  button:disabled { opacity:.5; cursor:default; }
-  button:focus-visible, select:focus-visible, textarea:focus-visible, input:focus-visible { outline:3px solid #8bb8e8; outline-offset:1px; }
-  .row { display:flex; gap:10px; flex-wrap:wrap; align-items:end; }
-  .row > * { flex:1 1 200px; }
-  .row > button { flex:0 0 auto; }
-  .who { margin-top:8px; padding:8px 10px; background:#eef4fb; border-radius:6px; font-size:14px; }
-  .who b { font-weight:600; }
-  .ok-msg { color:var(--ok); font-size:13px; margin-top:6px; }
-  .warn-msg { color:var(--warn); font-size:13px; margin-top:6px; }
-  .muted { color:var(--muted); font-size:13px; }
-  .badge { display:inline-block; padding:1px 8px; border-radius:10px; font-size:12px; font-weight:600; color:#fff; }
-  .badge.ok { background:var(--ok); } .badge.refused { background:var(--bad); } .badge.nf { background:var(--warn); }
-  .answer { font-size:16px; white-space:pre-wrap; margin:8px 0; }
-  .value { font-size:13px; } .value code { background:#eef1f5; padding:1px 6px; border-radius:4px; }
-  ul.sources { margin:6px 0 0; padding-left:18px; } ul.sources li { margin:2px 0; word-break:break-word; }
-  .meta { font-size:12px; color:var(--muted); margin-top:8px; display:flex; gap:14px; flex-wrap:wrap; }
-  .confirm { border:2px solid var(--warn); background:#fff8e6; border-radius:8px; padding:10px 12px; }
-  .confirm p { margin:0 0 6px; }
-  .hist { border-top:1px solid var(--line); padding-top:10px; margin-top:10px; }
-  .q { font-weight:600; }
-  .err { color:var(--bad); font-size:14px; }
+  :root {
+    --ink:#142030; --ink-soft:#4a5869; --muted:#687687; --line:#d7dee7; --line-strong:#bcc7d5;
+    --bg:#f2f5f9; --card:#ffffff; --navy:#0f2b46; --navy-2:#163a5f;
+    --accent:#0b5cad; --accent-hover:#08498a; --accent-soft:#eaf3fc;
+    --ok:#166c3c; --ok-bg:#e8f6ee; --bad:#a5221b; --bad-bg:#fdeceb;
+    --warn:#835200; --warn-bg:#fff6e3; --shadow:0 12px 36px rgba(15,43,70,0.08), 0 2px 6px rgba(15,43,70,0.04);
+  }
+  * { box-sizing:border-box; }
+  body { margin:0; font:15px/1.5 system-ui,-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif; color:var(--ink); background:var(--bg); min-height:100vh; }
   .hidden { display:none !important; }
-  .sr { position:absolute; left:-9999px; }
+  a { color:var(--accent); text-decoration:none; }
+  a:hover { text-decoration:underline; }
+
+  /* Brand mark */
+  .brand { display:flex; align-items:center; gap:10px; }
+  .logo-mark {
+    width:36px; height:36px; border-radius:9px; display:grid; place-items:center;
+    background:linear-gradient(135deg,#1d6fd6 0%,#0f3d75 100%); color:#fff;
+    font-weight:700; font-size:14px; letter-spacing:.04em; flex:0 0 auto;
+    box-shadow:0 2px 8px rgba(11,92,173,0.28);
+  }
+  .logo-mark.lg { width:44px; height:44px; font-size:16px; border-radius:11px; }
+
+  /* Login screen */
+  .auth-shell {
+    min-height:100vh; display:flex; flex-direction:column; align-items:center; justify-content:center;
+    padding:28px 16px 40px;
+    background:radial-gradient(circle at 18% 12%, #e4eefb 0%, transparent 46%),
+               radial-gradient(circle at 86% 88%, #e2edf6 0%, transparent 48%), var(--bg);
+  }
+  .auth-card {
+    width:100%; max-width:428px; background:var(--card); border:1px solid var(--line);
+    border-radius:14px; padding:30px 28px 24px; box-shadow:var(--shadow);
+  }
+  .auth-head { display:flex; align-items:center; gap:12px; margin-bottom:18px; }
+  .auth-title { margin:0; font-size:20px; font-weight:700; letter-spacing:-.01em; color:var(--navy); }
+  .auth-sub { margin:2px 0 0; font-size:13px; color:var(--muted); }
+  .auth-heading { margin:0 0 4px; font-size:18px; font-weight:600; color:var(--ink); }
+  .auth-desc { margin:0 0 18px; font-size:13.5px; color:var(--ink-soft); }
+  .field { margin-bottom:14px; }
+  .field label { display:block; font-size:13px; font-weight:600; color:var(--ink); margin-bottom:5px; }
+  input[type=text], input[type=password], textarea {
+    width:100%; font:inherit; font-size:14.5px; padding:10px 12px;
+    border:1px solid var(--line-strong); border-radius:8px; background:#fff; color:var(--ink);
+    transition:border-color .15s, box-shadow .15s;
+  }
+  input[type=text]:focus, input[type=password]:focus, textarea:focus {
+    outline:none; border-color:var(--accent); box-shadow:0 0 0 3px rgba(11,92,173,0.16);
+  }
+  .pw-wrap { position:relative; }
+  .pw-wrap input { padding-right:66px; }
+  .pw-toggle {
+    position:absolute; right:8px; top:50%; transform:translateY(-50%);
+    background:transparent; border:0; color:var(--accent); font-size:12.5px; font-weight:600;
+    padding:4px 8px; border-radius:6px; cursor:pointer;
+  }
+  .pw-toggle:hover { background:var(--accent-soft); }
+  .btn {
+    font:inherit; font-size:14px; font-weight:600; padding:10px 16px; border-radius:8px;
+    border:1px solid var(--accent); background:var(--accent); color:#fff; cursor:pointer;
+    transition:background .15s, border-color .15s, opacity .15s;
+  }
+  .btn:hover:not(:disabled) { background:var(--accent-hover); border-color:var(--accent-hover); }
+  .btn:disabled { opacity:.55; cursor:default; }
+  .btn.block { width:100%; padding:11px 16px; font-size:15px; }
+  .btn.secondary { background:#fff; color:var(--accent); border-color:var(--line-strong); }
+  .btn.secondary:hover:not(:disabled) { background:var(--accent-soft); border-color:var(--accent); }
+  .btn.ghost { background:rgba(255,255,255,.12); color:#fff; border-color:rgba(255,255,255,.28); padding:6px 12px; font-size:13px; }
+  .btn.ghost:hover:not(:disabled) { background:rgba(255,255,255,.22); border-color:rgba(255,255,255,.45); }
+  .btn:focus-visible, .pw-toggle:focus-visible { outline:3px solid #8bb8e8; outline-offset:1px; }
+  .alert {
+    margin:0 0 14px; padding:10px 12px; border-radius:8px; font-size:13.5px;
+    border:1px solid transparent;
+  }
+  .alert.err { background:var(--bad-bg); color:var(--bad); border-color:#f5c2bf; }
+  .alert.warn { background:var(--warn-bg); color:var(--warn); border-color:#f0d79c; }
+  .alert.info { background:var(--accent-soft); color:var(--navy); border-color:#c5dcf6; }
+  .alt-auth {
+    margin-top:18px; padding-top:14px; border-top:1px solid var(--line); font-size:13px; color:var(--muted);
+  }
+  .alt-auth summary { cursor:pointer; font-weight:600; color:var(--ink-soft); }
+  .alt-auth summary:hover { color:var(--accent); }
+  .alt-auth .field { margin-top:10px; }
+  .auth-foot {
+    margin-top:16px; max-width:428px; text-align:center; font-size:12px; color:var(--muted); line-height:1.45;
+  }
+
+  /* Authenticated workspace */
+  .topbar {
+    background:linear-gradient(90deg,var(--navy) 0%,var(--navy-2) 100%);
+    color:#fff; border-bottom:1px solid rgba(255,255,255,.08);
+  }
+  .topbar-inner {
+    max-width:920px; margin:0 auto; padding:12px 18px;
+    display:flex; align-items:center; justify-content:space-between; gap:14px; flex-wrap:wrap;
+  }
+  .topbar h1 { margin:0; font-size:16.5px; font-weight:600; line-height:1.2; }
+  .topbar .sub { margin:2px 0 0; font-size:12px; opacity:.78; }
+  .account-bar { display:flex; align-items:center; gap:10px; flex-wrap:wrap; }
+  .account-pill {
+    display:flex; align-items:center; gap:8px; padding:5px 10px;
+    border-radius:999px; background:rgba(255,255,255,.11); font-size:13px;
+  }
+  .role-tag {
+    padding:1px 8px; border-radius:999px; background:rgba(255,255,255,.2);
+    font-size:11.5px; font-weight:600; letter-spacing:.02em;
+  }
+  .session-exp { font-size:12px; opacity:.78; }
+
+  main.workspace { max-width:920px; margin:20px auto; padding:0 18px 60px; display:grid; gap:16px; }
+  .card {
+    background:var(--card); border:1px solid var(--line); border-radius:12px;
+    padding:18px 20px; box-shadow:0 2px 10px rgba(15,43,70,0.03);
+  }
+  .card h2 {
+    margin:0 0 10px; font-size:12.5px; font-weight:700; text-transform:uppercase;
+    letter-spacing:.06em; color:var(--muted);
+  }
+  textarea { min-height:86px; resize:vertical; }
+  .actions { display:flex; gap:10px; flex-wrap:wrap; align-items:center; margin-top:10px; }
+  .actions .spacer { flex:1 1 auto; }
+  .toggle-label { display:flex; align-items:center; gap:6px; font-size:13.5px; color:var(--ink-soft); cursor:pointer; }
+  .muted { color:var(--muted); font-size:13px; }
+  .confirm {
+    margin-top:12px; padding:12px 14px; border-radius:10px;
+    border:1.5px solid #e0a83a; background:var(--warn-bg);
+  }
+  .confirm p { margin:0 0 8px; }
+
+  .badge {
+    display:inline-block; padding:2px 9px; border-radius:999px;
+    font-size:11.5px; font-weight:700; text-transform:uppercase; letter-spacing:.03em;
+  }
+  .badge.ok { background:var(--ok-bg); color:var(--ok); }
+  .badge.refused { background:var(--bad-bg); color:var(--bad); }
+  .badge.nf { background:var(--warn-bg); color:var(--warn); }
+  .hist { border-top:1px solid var(--line); padding-top:14px; margin-top:14px; }
+  .hist:first-child { border-top:0; padding-top:0; margin-top:8px; }
+  .hist-head { display:flex; align-items:flex-start; justify-content:space-between; gap:10px; flex-wrap:wrap; }
+  .q { font-weight:600; font-size:15px; color:var(--navy); }
+  .answer { font-size:15.5px; white-space:pre-wrap; margin:8px 0; line-height:1.55; }
+  .value { font-size:13px; color:var(--ink-soft); margin:6px 0; }
+  .value code { background:#eef2f7; padding:2px 7px; border-radius:5px; font-family:ui-monospace,Menlo,monospace; font-size:12.5px; color:var(--navy); }
+  ul.sources { margin:4px 0 0; padding-left:18px; font-size:13px; color:var(--ink-soft); }
+  ul.sources li { margin:2px 0; word-break:break-word; }
+  .meta { font-size:12px; color:var(--muted); margin-top:8px; display:flex; gap:14px; flex-wrap:wrap; }
+  .err { color:var(--bad); font-size:14px; }
 </style>
 </head>
 <body>
-<header>
-  <h1>LaneSure Claims Desk Assistant</h1>
-  <p>Answers come from LaneSure's own documents and claims records. Who you are is decided by the signed token you select, not by anything you type.</p>
-</header>
-<main>
-  <section aria-labelledby="who-h">
-    <h2 id="who-h">1. Identity (signed token)</h2>
-    <div class="row">
-      <div>
-        <label for="persona">Stored identity <span id="persona-count" class="muted"></span></label>
-        <select id="persona"><option value="">No token stored yet</option></select>
-      </div>
-      <button id="forget" class="secondary" type="button">Forget all tokens</button>
-    </div>
-    <div id="act-row" class="row hidden" style="margin-top:8px">
-      <div>
-        <label for="act-role">Act as role (from application token allow-list)</label>
-        <select id="act-role"></select>
-      </div>
-      <div id="act-id-select-wrap">
-        <label for="act-id">Act as user id (from allow-list)</label>
-        <select id="act-id"></select>
-      </div>
-      <div id="act-id-input-wrap" class="hidden">
-        <label for="act-id-input">Act as user id</label>
-        <input id="act-id-input" type="text" autocomplete="off" placeholder="e.g. customer or staff id">
-      </div>
-    </div>
-    <div id="who" class="who" aria-live="polite">No identity selected. Load a personas file or paste a token below.</div>
-    <div id="admin-link" class="muted hidden" style="margin-top:6px">Administrator tokens are for the <a href="/admin/audit">audit view</a>, not for asking questions.</div>
-    <div id="token-msg" aria-live="polite"></div>
-    <details id="add-panel" style="margin-top:10px" open>
-      <summary>Add tokens</summary>
-      <div class="row" style="margin-top:8px">
+  <!-- Sign-in view -->
+  <div id="login-view" class="auth-shell">
+    <div class="auth-card" role="main" aria-labelledby="login-heading">
+      <div class="auth-head">
+        <div class="logo-mark lg" aria-hidden="true">LS</div>
         <div>
-          <label for="file">Load a personas file (JSON of label to token; read in this browser only)</label>
-          <input id="file" type="file" accept="application/json,.json">
+          <p class="auth-title">LaneSure Insurance</p>
+          <p class="auth-sub">Claims Desk Assistant</p>
         </div>
       </div>
-      <div class="row" style="margin-top:8px">
-        <div><label for="label">Label (optional)</label><input id="label" type="text" autocomplete="off"></div>
-        <div><label for="token">Paste one token</label><input id="token" type="password" autocomplete="off" spellcheck="false"></div>
-        <button id="add" type="button">Add</button>
-      </div>
-      <p class="muted">Accepted JSON shapes: flat <code>{"label": "jwt"}</code>, nested <code>{"label": {"token": "jwt"}}</code>, wrapped <code>{"personas": ...}</code>, or an array of <code>{"label", "token"}</code>. Tokens are kept in this tab's session storage only. They are never written to a file, a URL or a log, and closing the tab removes them.</p>
-    </details>
-  </section>
 
-  <section aria-labelledby="ask-h">
-    <h2 id="ask-h">2. Ask</h2>
-    <label for="question">Question (English or Hinglish)</label>
-    <textarea id="question" placeholder="Ask about a claim, a policy rule or a garage"></textarea>
-    <div class="row" style="margin-top:8px">
-      <button id="ask" type="button">Ask</button>
-      <button id="mic" class="secondary" type="button" aria-pressed="false">Speak a question</button>
-      <button id="newconv" class="secondary" type="button">New conversation</button>
-      <label style="display:flex;align-items:center;gap:6px;margin:0;flex:0 0 auto"><input id="speak" type="checkbox"> Read answers aloud</label>
-    </div>
-    <div id="voicehint" class="muted" style="margin-top:6px"></div>
-    <div id="confirm" class="confirm hidden" role="alertdialog" aria-labelledby="confirm-t" style="margin-top:10px">
-      <p id="confirm-t"><b>Check what I heard</b></p>
-      <p id="heard"></p>
-      <p id="heard-ids" class="muted"></p>
-      <div class="row">
-        <button id="confirm-send" type="button">Yes, send it</button>
-        <button id="confirm-edit" class="secondary" type="button">No, let me edit it</button>
-      </div>
-    </div>
-  </section>
+      <h1 id="login-heading" class="auth-heading">Sign in to your account</h1>
+      <p class="auth-desc">Enter your Customer ID or Staff ID and password to access your claims workspace.</p>
 
-  <section aria-labelledby="ans-h" aria-live="polite">
-    <h2 id="ans-h">3. Answer</h2>
-    <div id="out" class="muted">Nothing asked yet.</div>
-    <div id="history"></div>
-  </section>
-</main>
-<script src="/index.js"></script>
+      <div id="login-error" class="alert err hidden" role="alert" aria-live="assertive"></div>
+      <div id="login-notice" class="alert info hidden" role="status" aria-live="polite"></div>
+
+      <form id="login-form" novalidate>
+        <div class="field">
+          <label for="user-id">Customer ID or Staff ID</label>
+          <input id="user-id" name="user_id" type="text" autocomplete="username" spellcheck="false" placeholder="e.g. CU-10020" required>
+        </div>
+        <div class="field">
+          <label for="password">Password</label>
+          <div class="pw-wrap">
+            <input id="password" name="password" type="password" autocomplete="current-password" placeholder="Enter your password" required>
+            <button id="toggle-pw" class="pw-toggle" type="button" aria-label="Show password" aria-pressed="false">Show</button>
+          </div>
+        </div>
+        <button id="login-submit" class="btn block" type="submit">Sign in</button>
+      </form>
+
+      <details id="token-fallback" class="alt-auth">
+        <summary>Sign in with an access token instead</summary>
+        <form id="token-form" novalidate>
+          <div class="field">
+            <label for="access-token">Signed access token</label>
+            <input id="access-token" type="password" autocomplete="off" spellcheck="false" placeholder="Paste your signed access token">
+          </div>
+          <button id="token-submit" class="btn secondary block" type="submit">Continue with token</button>
+        </form>
+      </details>
+    </div>
+    <p class="auth-foot">Protected by role-based access control. Your identity is verified on every request, and passwords are never saved in your browser.</p>
+  </div>
+
+  <!-- Authenticated workspace -->
+  <div id="app-view" class="hidden">
+    <header class="topbar">
+      <div class="topbar-inner">
+        <div class="brand">
+          <div class="logo-mark" aria-hidden="true">LS</div>
+          <div>
+            <h1>LaneSure Claims Desk Assistant</h1>
+            <p class="sub">Answers from LaneSure's verified policy documents and claims records</p>
+          </div>
+        </div>
+        <div class="account-bar">
+          <div class="account-pill" aria-live="polite">
+            <b id="acct-id"></b>
+            <span id="acct-role" class="role-tag"></span>
+          </div>
+          <span id="acct-exp" class="session-exp"></span>
+          <button id="signout" class="btn ghost" type="button">Sign out</button>
+        </div>
+      </div>
+    </header>
+
+    <main class="workspace">
+      <div id="admin-card" class="card hidden">
+        <h2>Administrator account</h2>
+        <p style="margin:0 0 8px">Administrator credentials grant read-only access to the <a href="/admin/audit">audit view</a> and cannot query claims directly.</p>
+        <a class="btn secondary" href="/admin/audit" style="display:inline-block">Open audit view</a>
+      </div>
+
+      <section id="ask-card" class="card" aria-labelledby="ask-h">
+        <h2 id="ask-h">Ask a question</h2>
+        <label for="question" style="display:none">Question (English or Hinglish)</label>
+        <textarea id="question" placeholder="Ask about your claim, policy wording, coverage, or network garages (English or Hinglish)"></textarea>
+        <div class="actions">
+          <button id="ask" class="btn" type="button">Ask</button>
+          <button id="mic" class="btn secondary" type="button" aria-pressed="false">Speak a question</button>
+          <button id="newconv" class="btn secondary" type="button">New conversation</button>
+          <span class="spacer"></span>
+          <label class="toggle-label"><input id="speak" type="checkbox"> Read answers aloud</label>
+        </div>
+        <div id="voicehint" class="muted" style="margin-top:8px"></div>
+        <div id="confirm" class="confirm hidden" role="alertdialog" aria-labelledby="confirm-t">
+          <p id="confirm-t"><b>Check what I heard</b></p>
+          <p id="heard"></p>
+          <p id="heard-ids" class="muted"></p>
+          <div class="actions">
+            <button id="confirm-send" class="btn" type="button">Yes, send it</button>
+            <button id="confirm-edit" class="btn secondary" type="button">No, let me edit it</button>
+          </div>
+        </div>
+      </section>
+
+      <section id="answers-card" class="card" aria-labelledby="ans-h" aria-live="polite">
+        <h2 id="ans-h">Answers</h2>
+        <div id="out" class="muted">Nothing asked yet.</div>
+        <div id="history"></div>
+      </section>
+    </main>
+  </div>
+
+  <script src="/index.js"></script>
 </body>
 </html>

@@ -97,6 +97,7 @@ def api_client(tmp_path, monkeypatch):
         return Credential(sub=sub, typ=typ, role=role or None, jti=f"jti-{sub}", scope="ask")
 
     monkeypatch.setenv("AUDIT_DIR", str(tmp_path / "audit"))
+    monkeypatch.setenv("AUTH_LOGIN_ENABLED", "false")
     app = create_app(verifier=verifier)
     with TestClient(app) as client:
         yield client
@@ -171,6 +172,7 @@ def settings(tmp_path, keys, monkeypatch):
     return dataclasses.replace(
         load_settings(), audit_dir=tmp_path / "audit", ledger_file=tmp_path / "ledger.json", log_salt="audit-test-salt",
         auth_issuer=ISS, auth_audience=AUD, auth_public_keys=json.dumps({"k1": keys["k1"][1]}),
+        auth_login_enabled=False, credentials_file="", auth_signing_key_file="", auth_signing_kid="",
         token_max_lifetime={"user": 3600, "application": 86400, "administrator": 3600}, revoked_file=str(tmp_path / "revoked.json"),
         llm_chain=CHAIN, daily_cap_usd=5.0, index_dir=ROOT / ".index", rate_limit_per_credential=None, rate_limit_per_source=None)
 

@@ -74,6 +74,13 @@ class Settings:
     rate_limit_per_source: int | None = None
     auth_failure_limit_per_source: int | None = None  # failed credential checks per minute before an alert; TBD
     auth_failure_limit_per_credential: int | None = None
+    auth_login_enabled: bool = False  # opt-in ID + password login (off by default to keep API-only deployments token-only)
+    credentials_file: str = ""  # external JSON file of scrypt password hashes (never inside the repo)
+    auth_signing_key_file: str = ""  # external Ed25519 private key path used only when auth_login_enabled is true
+    auth_signing_kid: str = ""
+    auth_login_ttl_s: int = 3600
+    auth_login_failure_limit_per_source: int | None = 10
+    auth_login_failure_limit_per_user: int | None = 5
     index_dir: Path = Path(".index")
     log_debug: bool = False
     published_contacts_file: str = ""
@@ -138,6 +145,13 @@ def load_settings() -> Settings:
         rate_limit_per_source=_int("RATE_LIMIT_PER_SOURCE", None),
         auth_failure_limit_per_source=_int("AUTH_FAILURE_LIMIT_PER_SOURCE", None),
         auth_failure_limit_per_credential=_int("AUTH_FAILURE_LIMIT_PER_CREDENTIAL", None),
+        auth_login_enabled=_bool("AUTH_LOGIN_ENABLED", False),
+        credentials_file=os.environ.get("CREDENTIALS_FILE", ""),
+        auth_signing_key_file=os.environ.get("AUTH_SIGNING_KEY_FILE", ""),
+        auth_signing_kid=os.environ.get("AUTH_SIGNING_KID", ""),
+        auth_login_ttl_s=_int("AUTH_LOGIN_TTL_S", 3600) or 3600,
+        auth_login_failure_limit_per_source=_int("AUTH_LOGIN_FAILURE_LIMIT_PER_SOURCE", 10),
+        auth_login_failure_limit_per_user=_int("AUTH_LOGIN_FAILURE_LIMIT_PER_USER", 5),
         index_dir=_repo_path(os.environ.get("INDEX_DIR") or ".index"),
         log_debug=_bool("LOG_DEBUG", False),
         published_contacts_file=os.environ.get("PUBLISHED_CONTACTS_FILE", ""),

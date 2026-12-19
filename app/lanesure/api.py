@@ -10,8 +10,10 @@ from __future__ import annotations
 import hashlib
 import hmac
 import json
+import threading
 import time
 import uuid
+from collections import defaultdict, deque
 from pathlib import Path
 from typing import Callable
 
@@ -21,6 +23,8 @@ from pydantic import ValidationError
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from .audit import alerts, chain as audit_chain, events as audit, register, usage as audit_usage
+from .auth.credentials import CredentialStore
+from .auth.issue import issue_token
 from .auth.limits import FailureThrottle
 from .auth.tokens import AuthError, Credential, TokenVerifier
 from . import logging as reqlog
@@ -117,7 +121,7 @@ def create_app(verifier: Verifier | None = None, settings: Settings | None = Non
             length = request.headers.get("content-length")
             if length and length.isdigit() and int(length) > MAX_BODY_BYTES:
                 return early(request, "REQUEST_TOO_LARGE", 413, "Request too large")
-            if request.url.path == "/ask" and "application/json" not in request.headers.get("content-type", ""):
+            if request.url.path in ("/ask", "/auth/login") and "application/json" not in request.headers.get("content-type", ""):
                 return early(request, "UNSUPPORTED_MEDIA_TYPE", 415, "Unsupported media type")
         response = await call_next(request)
         for k, v in SECURITY_HEADERS.items():
@@ -137,6 +141,114 @@ def create_app(verifier: Verifier | None = None, settings: Settings | None = Non
     @app.get("/health")
     async def health() -> dict:
         return {"status": "ok"}
+
+    login_configured = bool(
+        settings.auth_login_enabled
+        and settings.credentials_file
+        and settings.auth_signing_key_file
+        and settings.auth_signing_kid
+        and settings.auth_issuer
+        and settings.auth_audience
+    )
+
+    @app.get("/auth/config", include_in_schema=False)
+    async def auth_config() -> JSONResponse:
+        return JSONResponse({"login_enabled": login_configured}, headers=NO_STORE)
+
+    if login_configured:
+        cred_store = CredentialStore(settings.credentials_file)
+        signing_pem = Path(settings.auth_signing_key_file).expanduser().read_text(encoding="utf-8")
+        login_failures: dict[tuple[str, str], deque] = defaultdict(deque)
+        login_lock = threading.Lock()
+        login_window_s = 60
+
+        def _prune_and_blocked(src: str, uid_hash: str) -> bool:
+            now = time.monotonic()
+            with login_lock:
+                for kind, key, limit in (
+                    ("source", src, settings.auth_login_failure_limit_per_source),
+                    ("user", uid_hash, settings.auth_login_failure_limit_per_user),
+                ):
+                    if not limit or not key:
+                        continue
+                    q = login_failures[(kind, key)]
+                    while q and now - q[0] > login_window_s:
+                        q.popleft()
+                    if len(q) >= limit:
+                        return True
+            return False
+
+        def _record_login_failure(src: str, uid_hash: str) -> None:
+            now = time.monotonic()
+            with login_lock:
+                login_failures[("source", src)].append(now)
+                if uid_hash:
+                    login_failures[("user", uid_hash)].append(now)
+
+        def _clear_user_failures(uid_hash: str) -> None:
+            if not uid_hash:
+                return
+            with login_lock:
+                login_failures.pop(("user", uid_hash), None)
+
+        async def login(request: Request) -> JSONResponse:
+            rid = uuid.uuid4().hex
+            src = source_hash(request)
+            token = audit.begin(settings.audit_dir, rid, salt=settings.log_salt)
+            try:
+                raw = await request.body()
+                if len(raw) > 2048:
+                    return JSONResponse({"detail": "Request too large"}, status_code=413, headers=NO_STORE)
+                try:
+                    payload = json.loads(raw)
+                except ValueError:
+                    return JSONResponse({"detail": "Enter both your ID and password."}, status_code=422, headers=NO_STORE)
+                if not isinstance(payload, dict):
+                    return JSONResponse({"detail": "Enter both your ID and password."}, status_code=422, headers=NO_STORE)
+                user_id = payload.get("user_id") if isinstance(payload.get("user_id"), str) else ""
+                password = payload.get("password") if isinstance(payload.get("password"), str) else ""
+                uid_norm = user_id.strip()
+                if not uid_norm or not password:
+                    return JSONResponse({"detail": "Enter both your ID and password."}, status_code=422, headers=NO_STORE)
+                uid_hash = audit.caller_hash(settings.log_salt, uid_norm)
+                if _prune_and_blocked(src, uid_hash):
+                    audit.emit(settings.audit_dir, "security.alert", kind="login_rate_limited", route="/auth/login",
+                               source_hash=src, caller_hash=uid_hash)
+                    return JSONResponse(
+                        {"detail": "Too many failed sign-in attempts. Please wait a minute and try again."},
+                        status_code=429, headers={"Retry-After": str(login_window_s), **NO_STORE},
+                    )
+                account = cred_store.authenticate(uid_norm, password)
+                if account is None:
+                    _record_login_failure(src, uid_hash)
+                    audit.emit(settings.audit_dir, "credential.check", outcome="denied", reason="invalid_credentials",
+                               route="/auth/login", source_hash=src, caller_hash=uid_hash)
+                    return JSONResponse({"detail": "Invalid ID or password."}, status_code=401, headers=NO_STORE)
+                _clear_user_failures(uid_hash)
+                cap = settings.token_max_lifetime.get(account["typ"])
+                ttl = min(settings.auth_login_ttl_s, cap) if cap is not None else settings.auth_login_ttl_s
+                signed = issue_token(
+                    signing_pem, settings.auth_signing_kid,
+                    typ=account["typ"], sub=account["sub"], role=account["role"],
+                    issuer=settings.auth_issuer, audience=settings.auth_audience, ttl=ttl,
+                )
+                audit.emit(settings.audit_dir, "credential.check", outcome="ok", token_type=account["typ"],
+                           route="/auth/login", source_hash=src, caller_hash=uid_hash, role=account["role"] or account["typ"])
+                resp = JSONResponse(
+                    {
+                        "token": signed,
+                        "token_type": "Bearer",
+                        "expires_in": ttl,
+                        "user": {"id": account["sub"], "type": account["typ"], "role": account["role"]},
+                    },
+                    headers=NO_STORE,
+                )
+                resp.headers["X-Request-Id"] = rid
+                return resp
+            finally:
+                audit.end(token)
+
+        app.add_api_route("/auth/login", login, methods=["POST"], include_in_schema=False)
 
     @app.get("/", response_class=HTMLResponse, include_in_schema=False)
     async def demo_page() -> HTMLResponse:
