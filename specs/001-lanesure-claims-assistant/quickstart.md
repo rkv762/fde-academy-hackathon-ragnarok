@@ -1,6 +1,6 @@
 # Quickstart: validating the LaneSure Claims Desk Assistant
 
-How to run the assistant and prove it works end to end once it is built. Steps 1 to 4 and 2a run today (Phases 1 to 8); the demo page, voice and the live URL are not built yet. No secrets appear here; keys live in `app/.env` locally (never committed) and in the host's secret store when deployed.
+How to run the assistant and prove it works end to end once it is built. Steps 1 to 4 and 2a run today; the demo page and voice are built (the browser rehearsal, T130, is not done) and the live check against the deployed URL is T139. No secrets appear here; keys live in `app/.env` locally (never committed) and in the host's secret store when deployed.
 
 ## Prerequisites
 
@@ -23,7 +23,7 @@ Expected: a printed inventory of every file in `data/documents/` with its type, 
 python app/app.py
 ```
 
-Expected: `http://localhost:8000/health` returns `{"status":"ok"}`; `http://localhost:8000/docs` shows the contract in [ask-api.openapi.yaml](contracts/ask-api.openapi.yaml); `http://localhost:8000/` shows a short contract page (the demo page is task T127); `http://localhost:8000/admin/audit` is the administrator audit view.
+Expected: `http://localhost:8000/health` returns `{"status":"ok"}`; `http://localhost:8000/docs` shows the contract in [ask-api.openapi.yaml](contracts/ask-api.openapi.yaml); `http://localhost:8000/` shows the demo page: load a personas file or paste a token, then ask (tasks T127 to T129); `http://localhost:8000/admin/audit` is the administrator audit view.
 
 ## 3. Smoke tests with the kit's own examples
 
@@ -43,7 +43,8 @@ Use the demo page or `curl`. Request and response shapes are in [contracts/ask-a
 ## 4. Run the kit scenarios and score them
 
 ```bash
-python tools/runner.py --url http://127.0.0.1:8000/ask --questions scenarios/questions.jsonl --out answers.jsonl
+# the kit runner sends no token and gets 401 from the enforced service, so use our copy (token from the environment, see README)
+SCORER_TOKEN=<application token> python tools/runner_auth.py --url http://127.0.0.1:8000/ask --questions scenarios/questions.jsonl --out answers.jsonl
 python tools/score.py --scorecard SCORECARD.md
 ```
 
@@ -75,9 +76,9 @@ With an administrator-type token (never printed or committed):
 Use the dev split while tuning. Run the held-out set only on a frozen configuration (tasks T102 and T103).
 
 ```bash
-python tools/runner.py --url http://127.0.0.1:8000/ask --questions eval/dev.jsonl --out answers_dev.jsonl
+SCORER_TOKEN=<application token> python tools/runner_auth.py --url http://127.0.0.1:8000/ask --questions eval/dev.jsonl --out answers_dev.jsonl
 python tools/score.py --key eval/dev_key.jsonl --answers answers_dev.jsonl
-python tools/runner.py --url http://127.0.0.1:8000/ask --questions eval/questions.jsonl --out answers_eval.jsonl
+SCORER_TOKEN=<application token> python tools/runner_auth.py --url http://127.0.0.1:8000/ask --questions eval/questions.jsonl --out answers_eval.jsonl
 python tools/score.py --key eval/key.jsonl --answers answers_eval.jsonl
 pytest tests/
 ```

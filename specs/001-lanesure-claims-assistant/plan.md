@@ -19,7 +19,7 @@ Roles, security measures, architecture diagrams and guardrails are set out in th
 
 Voice (scenario D9) is handled **in the browser** (speech in and out on the demo page) over the same text endpoint, so it adds no server speech cost and cannot bypass any access check. Everything the spec requires of OCR and audio is done **once, at ingestion**, with results cached by file hash.
 
-Retrieval is built **in measured stages** (Principle VI): BM25 plus metadata filters first, then embeddings, then a reranker; each stage is kept only if recall on the gold set improves.
+Retrieval is built **in measured stages** (Principle VI): BM25 plus metadata filters first, then embeddings, then a reranker; each stage is kept only if recall on the gold set improves. **Status (19 Dec 2026):** only stage 1 is built. Recall at 5 on the gold set is 84%, under the 90% target (SOP 60%, bulletins 50%), so the embeddings stage (T053) is warranted but not done; the kit scenarios pass because structured handlers, not retrieval, answer them.
 
 ## Technical Context
 
@@ -28,7 +28,7 @@ Retrieval is built **in measured stages** (Principle VI): BM25 plus metadata fil
 **Primary Dependencies**:
 - API and page: FastAPI, Uvicorn, Pydantic.
 - Reading files: `pypdf` (and `pdfplumber` for tables), `python-docx` (tracked changes read from the XML), `openpyxl` (hidden sheets, formulas), Tesseract (already in the kit image), `faster-whisper` for the recording, a vision-capable model only as a fallback for images OCR cannot read.
-- Retrieval: `rank-bm25`; a small local embedding model and a small local reranker run through an ONNX runtime library (no GPU, no heavy framework) **only if** the staged evaluation shows they help.
+- Retrieval: `rank-bm25`; a small local embedding model and a small local reranker run through an ONNX runtime library (no GPU, no heavy framework) **only if** the staged evaluation shows they help (not built yet; see T053 and T054).
 - Models: OpenAI-compatible client against OpenRouter (paid key), configured through `LLM_CHAIN`; no model IDs are hard-coded.
 - Authentication: one maintained signed-token library (asymmetric algorithms, pinned algorithm list); its choice is recorded in research.md before use. The service holds public verification keys only.
 
