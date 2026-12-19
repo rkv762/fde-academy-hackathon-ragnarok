@@ -80,4 +80,5 @@ def test_the_admin_page_is_static_and_carries_no_data(app_client):
     assert page.status_code == 200 and "text/html" in page.headers["content-type"] and "script-src 'self'" in page.headers["content-security-policy"]
     assert "CL-26" not in page.text and "ST-0" not in page.text
     js = app_client.get("/admin/audit.js")
-    assert js.status_code == 200 and "localStorage" not in js.text and "sessionStorage" not in js.text and "document.cookie" not in js.text
+    assert js.status_code == 200 and "localStorage" not in js.text and "document.cookie" not in js.text
+    assert "sessionStorage.setItem" not in js.text and "sessionStorage.removeItem" not in js.text      # may read the tab's login session, never write one
