@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>LaneSure Claims Desk Assistant</title>
+<style>
+  :root { --ink:#1b2430; --muted:#5b6675; --line:#d9dee5; --bg:#f5f7fa; --card:#fff; --accent:#0b5cad; --ok:#1d7a46; --bad:#b3261e; --warn:#8a5a00; }
+  * { box-sizing: border-box; }
+  body { margin:0; font:15px/1.5 system-ui,-apple-system,Segoe UI,Roboto,sans-serif; color:var(--ink); background:var(--bg); }
+  header { background:#12304f; color:#fff; padding:14px 20px; }
+  header h1 { margin:0; font-size:18px; font-weight:600; }
+  header p { margin:2px 0 0; font-size:13px; opacity:.8; }
+  main { max-width:880px; margin:18px auto; padding:0 16px 60px; display:grid; gap:14px; }
+  section { background:var(--card); border:1px solid var(--line); border-radius:8px; padding:14px 16px; }
+  h2 { margin:0 0 8px; font-size:14px; text-transform:uppercase; letter-spacing:.04em; color:var(--muted); }
+  label { font-size:13px; color:var(--muted); display:block; margin-bottom:3px; }
+  select, input[type=text], input[type=password], textarea { width:100%; font:inherit; padding:8px 10px; border:1px solid var(--line); border-radius:6px; background:#fff; color:var(--ink); }
+  textarea { min-height:76px; resize:vertical; }
+  button { font:inherit; padding:8px 14px; border:1px solid var(--accent); background:var(--accent); color:#fff; border-radius:6px; cursor:pointer; }
+  button.secondary { background:#fff; color:var(--accent); }
+  button:disabled { opacity:.5; cursor:default; }
+  button:focus-visible, select:focus-visible, textarea:focus-visible, input:focus-visible { outline:3px solid #8bb8e8; outline-offset:1px; }
+  .row { display:flex; gap:10px; flex-wrap:wrap; align-items:end; }
+  .row > * { flex:1 1 200px; }
+  .row > button { flex:0 0 auto; }
+  .who { margin-top:8px; padding:8px 10px; background:#eef4fb; border-radius:6px; font-size:14px; }
+  .who b { font-weight:600; }
+  .muted { color:var(--muted); font-size:13px; }
+  .badge { display:inline-block; padding:1px 8px; border-radius:10px; font-size:12px; font-weight:600; color:#fff; }
+  .badge.ok { background:var(--ok); } .badge.refused { background:var(--bad); } .badge.nf { background:var(--warn); }
+  .answer { font-size:16px; white-space:pre-wrap; margin:8px 0; }
+  .value { font-size:13px; } .value code { background:#eef1f5; padding:1px 6px; border-radius:4px; }
+  ul.sources { margin:6px 0 0; padding-left:18px; } ul.sources li { margin:2px 0; word-break:break-word; }
+  .meta { font-size:12px; color:var(--muted); margin-top:8px; display:flex; gap:14px; flex-wrap:wrap; }
+  .confirm { border:2px solid var(--warn); background:#fff8e6; border-radius:8px; padding:10px 12px; }
+  .confirm p { margin:0 0 6px; }
+  .hist { border-top:1px solid var(--line); padding-top:10px; margin-top:10px; }
+  .q { font-weight:600; }
+  .err { color:var(--bad); font-size:14px; }
+  .hidden { display:none !important; }
+  .sr { position:absolute; left:-9999px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>LaneSure Claims Desk Assistant</h1>
+  <p>Answers come from LaneSure's own documents and claims records. Who you are is decided by the signed token you select, not by anything you type.</p>
+</header>
+<main>
+  <section aria-labelledby="who-h">
+    <h2 id="who-h">1. Identity (signed token)</h2>
+    <div class="row">
+      <div>
+        <label for="persona">Stored identity</label>
+        <select id="persona"><option value="">No token stored yet</option></select>
+      </div>
+      <button id="forget" class="secondary" type="button">Forget all tokens</button>
+    </div>
+    <div id="who" class="who" aria-live="polite">No identity selected. Load a personas file or paste a token below.</div>
+    <details style="margin-top:10px">
+      <summary>Add tokens</summary>
+      <div class="row" style="margin-top:8px">
+        <div>
+          <label for="file">Load a personas file (JSON of label to token; read in this browser only)</label>
+          <input id="file" type="file" accept="application/json,.json">
+        </div>
+      </div>
+      <div class="row" style="margin-top:8px">
+        <div><label for="label">Label (optional)</label><input id="label" type="text" autocomplete="off"></div>
+        <div><label for="token">Paste one token</label><input id="token" type="password" autocomplete="off" spellcheck="false"></div>
+        <button id="add" type="button">Add</button>
+      </div>
+      <p class="muted">Tokens are kept in this tab's session storage only. They are never written to a file, a URL or a log, and closing the tab removes them.</p>
+    </details>
+  </section>
+
+  <section aria-labelledby="ask-h">
+    <h2 id="ask-h">2. Ask</h2>
+    <label for="question">Question (English or Hinglish)</label>
+    <textarea id="question" placeholder="Ask about a claim, a policy rule or a garage"></textarea>
+    <div class="row" style="margin-top:8px">
+      <button id="ask" type="button">Ask</button>
+      <button id="mic" class="secondary" type="button" aria-pressed="false">Speak a question</button>
+      <button id="newconv" class="secondary" type="button">New conversation</button>
+      <label style="display:flex;align-items:center;gap:6px;margin:0;flex:0 0 auto"><input id="speak" type="checkbox"> Read answers aloud</label>
+    </div>
+    <div id="voicehint" class="muted" style="margin-top:6px"></div>
+    <div id="confirm" class="confirm hidden" role="alertdialog" aria-labelledby="confirm-t" style="margin-top:10px">
+      <p id="confirm-t"><b>Check what I heard</b></p>
+      <p id="heard"></p>
+      <p id="heard-ids" class="muted"></p>
+      <div class="row">
+        <button id="confirm-send" type="button">Yes, send it</button>
+        <button id="confirm-edit" class="secondary" type="button">No, let me edit it</button>
+      </div>
+    </div>
+  </section>
+
+  <section aria-labelledby="ans-h" aria-live="polite">
+    <h2 id="ans-h">3. Answer</h2>
+    <div id="out" class="muted">Nothing asked yet.</div>
+    <div id="history"></div>
+  </section>
+</main>
+<script src="/index.js"></script>
+</body>
+</html>

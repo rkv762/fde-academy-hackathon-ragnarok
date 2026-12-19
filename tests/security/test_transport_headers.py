@@ -18,8 +18,11 @@ def test_preflight_does_not_grant_cross_origin_access(env):
 
 def test_https_enforced_when_on(env, mint):
     env.settings.enforce_https = True
-    assert env.client.get("/health").status_code == 400
-    r = env.client.get("/health", headers={"X-Forwarded-Proto": "https"})
+    # everything except the data-free /health (the load balancer's plain-HTTP health check) needs HTTPS
+    assert env.client.get("/").status_code == 400
+    assert env.client.post("/ask", json=BODY, headers=bearer(mint())).status_code == 400
+    assert env.client.get("/health").json() == {"status": "ok"}
+    r = env.client.get("/", headers={"X-Forwarded-Proto": "https"})
     assert r.status_code == 200 and "max-age" in r.headers["Strict-Transport-Security"]
 
 

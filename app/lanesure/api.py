@@ -110,7 +110,8 @@ def create_app(verifier: Verifier | None = None, settings: Settings | None = Non
 
     @app.middleware("http")
     async def transport(request: Request, call_next):
-        if settings.enforce_https and request.headers.get("x-forwarded-proto", request.url.scheme) != "https":
+        # /health is exempt: the load balancer's health check is plain HTTP inside the network and returns no data
+        if settings.enforce_https and request.url.path != "/health" and request.headers.get("x-forwarded-proto", request.url.scheme) != "https":
             return early(request, "HTTPS_REQUIRED", 400, "HTTPS required")
         if request.method == "POST":
             length = request.headers.get("content-length")
@@ -138,9 +139,15 @@ def create_app(verifier: Verifier | None = None, settings: Settings | None = Non
         return {"status": "ok"}
 
     @app.get("/", response_class=HTMLResponse, include_in_schema=False)
-    async def contract_page() -> str:
-        return ("<!doctype html><title>LaneSure claims assistant</title><h1>LaneSure claims assistant API</h1>"
-                "<p>POST /ask needs a signed token. The contract is at <a href='/docs'>/docs</a>.</p>")
+    async def demo_page() -> HTMLResponse:
+        """The text demo page (T128): static files, no data until a signed token is selected in the page (spec US5)."""
+        return HTMLResponse((Path(__file__).resolve().parents[1] / "web" / "index.html").read_text(encoding="utf-8"),
+                            headers={**NO_STORE, **page_csp})
+
+    @app.get("/index.js", include_in_schema=False)
+    async def demo_script() -> Response:
+        return Response((Path(__file__).resolve().parents[1] / "web" / "index.js").read_text(encoding="utf-8"),
+                        media_type="text/javascript", headers={**NO_STORE, **page_csp})
 
     def rejected(code: str, status: int, started: float, response: JSONResponse) -> JSONResponse:
         """A request that never reached the pipeline: request.rejected then response.sent, under the same request id."""

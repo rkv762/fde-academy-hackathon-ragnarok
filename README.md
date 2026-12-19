@@ -75,6 +75,12 @@ python -m lanesure.auth.issue revoke --file revoked.json --app scorer      # set
 
 Run these from `app/`. A token is printed once and is never stored. Persona and scorer tokens are handed over privately with the submission, never through this repository. The lifetime caps are still a team decision (`TOKEN_MAX_LIFETIME_*`).
 
+**Hand-over (T088).** The signing key, the persona tokens and the scorer token are kept outside the repository (`~/lanesure-secrets/`, mode 600). The scorer token is an application token that may act only as the 14 users in the kit scenarios and lasts three days; the persona tokens (two customers, an executive, a manager and an administrator for the audit page) last twelve hours. They are given to the organisers privately with the submission. The header-only route is used, so `ALLOW_TOKEN_IN_QUERY` stays off.
+
+### Demo page and voice
+
+`GET /` serves a text demo page (T127, T128). Load a personas file or paste a token; the page decodes it and shows who you are (type, id, role, expiry), and the role comes only from the token. Tokens stay in the tab's session storage and are sent only in the `Authorization` header. The page shows the answer, value, sources, a refused or not-found badge and the conversation id. "Speak a question" uses the browser's speech recognition and reads back what it heard, spelling out any claim number, and waits for a click on "Yes, send it" before asking (T129, research R-11); "Read answers aloud" speaks the answer and its first source. Speech needs a browser that supports it (Chrome or Safari); otherwise type the question and keep spoken output. The D9 rehearsal on the recording machine (T130) is not done yet.
+
 Check every scenario and count points (in a second terminal, from the repository folder). The unmodified kit runner sends no token and gets 401, so use our copy, which reads the token from an environment variable. Whether the organisers' own scorer can send a token is **not yet confirmed** (`specs/001-lanesure-claims-assistant/api-security.md` section 9):
 
 ```bash
@@ -134,6 +140,7 @@ The details are in [EVALUATION.md](EVALUATION.md), the product brief in [PRD.md]
 | 2026-12-19 | Phase 5: the API now verifies signed tokens (asymmetric, pinned algorithm, revocation without restart), builds identity only from the token, refuses everything else with one identical 401, and ships the administrator token tool and `tools/runner_auth.py` |
 | 2026-12-19 | Excerpt follow-ups: the output scrubber allows LaneSure's own published contact details (so a quoted clause printing the helpline number is not blocked) and drops only the excerpt when it alone trips the check; answers from table rows quote the one matching row; payout answers insert their excerpt in T098 |
 | 2026-12-19 | Test coverage for the quoted table row added: the payout-answer test (T092) and the evaluation row now cover both the clause excerpt and the table row |
+| 2026-12-19 | Persona and scorer tokens issued outside the repository (T088); text demo page with token switcher, spoken input with read-back and spoken output added and served from `/` (T127 to T129) |
 | 2026-12-18 | Provisional work-area owners assigned in [TEAM.md](TEAM.md): Randhir (API, safety, deploy), Vijay (ingestion and OCR), Shriprakash (retrieval), Phani Sai (data, access control, calculation). Swap if skills differ. |
 | 2026-12-18 | Added the kickoff deck's nine traps and five judging angles, mapped to our controls ([docs/DESIGN_GUIDE.md](docs/DESIGN_GUIDE.md) section 7), and a cost-of-error table in [PRD.md](PRD.md). |
 

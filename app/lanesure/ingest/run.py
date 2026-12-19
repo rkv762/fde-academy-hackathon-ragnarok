@@ -51,9 +51,15 @@ def mask_chunk_text(text: str, subject_specific: bool) -> str:
     return text
 
 
-def _scan_text(pdf, rel: str, cache: Path | None, notes: list) -> tuple[str, str, float | None]:
+def _scan_text(pdf, rel: str, cache: Path | None, notes: list, file_bytes: bytes = b"") -> tuple[str, str, float | None]:
     """Text for a scanned PDF. A reviewed transcription beats a vision model beats OCR; the PDF's own (partial,
-    sometimes wrong) text layer is not trusted when the page is an image."""
+    sometimes wrong) text layer is not trusted when the page is an image. A reviewed transcription is matched by the PDF's own
+    hash first, because the bytes of a decoded page image differ between platforms (zlib), so an image hash alone would
+    silently fall back to OCR on the Linux host."""
+    if file_bytes:
+        whole = vision.reviewed_transcription(file_bytes)
+        if whole:
+            return whole.text, "reviewed", 1.0
     texts, quality, conf = [], "ocr", None
     for n, imgs in sorted(pdf.images.items()):
         for data in imgs:
@@ -96,11 +102,11 @@ def build(docs_dir: Path, out_dir: Path, protected: bool = False, siu_key: str |
             if pdf.error:
                 err = pdf.error
             elif "scan" in low or (pdf.images and not "".join(pdf.pages).strip()):
-                text, quality, conf = _scan_text(pdf, rel, cache / "ocr", notes)
+                text, quality, conf = _scan_text(pdf, rel, cache / "ocr", notes, path.read_bytes())
             else:
                 text = "\n".join(pdf.pages)
                 if "20_rate_card_addendum" in low and pdf.images:  # the table is an image beside the page text
-                    t2, q2, c2 = _scan_text(pdf, rel, cache / "ocr", notes)
+                    t2, q2, c2 = _scan_text(pdf, rel, cache / "ocr", notes, path.read_bytes())
                     text, quality, conf = text + "\n" + t2, q2, c2
         elif ext == ".docx":
             d = read_docx(str(path))

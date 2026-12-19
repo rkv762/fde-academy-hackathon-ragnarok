@@ -182,7 +182,7 @@ Single Python service under `app/` (entry point `app/app.py`, package `app/lanes
 - [X] T085 [US7] Add transport controls in `app/lanesure/api.py`: HTTPS enforcement when `ENFORCE_HTTPS` is on, protective headers, `Cache-Control: no-store`, no cross-origin access, method and content-type allow-list, body-size and JSON-depth limits, minimal `/health`, and a contract page that carries no data
 - [X] T086 [US7] Emit a `credential.check` audit event for every protected call (outcome, reason code, token type, application name, hashed `Credential.jti`, source hash, user acted for; never the token) and strip tokens and query strings from every log line, using `app/lanesure/audit/events.py`
 - [X] T087 [P] [US7] Add `tools/runner_auth.py`, a copy of the kit's runner that adds the `Authorization` header, leaving `tools/runner.py` untouched; document in `README.md` how to issue persona and scorer tokens (kept outside Git) and record the organisers' answer on whether their scorer can send a token (api-security.md section 9, research check 8). Send the message to the organisers before deployment (T138), and keep the answer in `README.md`. If the scorer can send a header, nothing else is needed; if it cannot, T088 applies the query-token option and T138 applies its conditions
-- [ ] T088 [US7] Issue the persona tokens for the video and the scorer application token (allow-list limited to the scenario users) with the administrator tool, store them outside the repository, and record in `README.md` only how they are handed over, never the tokens. Only if the organisers' scorer cannot send a header: set `ALLOW_TOKEN_IN_QUERY` for the application type only, with a short expiry, a low call limit that still allows one full scoring run (about 45 questions) plus a judge's session, and revoke the token after judging; do this only after the T138 log condition holds, and record the change as a `system.config` audit event
+- [X] T088 [US7] Issue the persona tokens for the video and the scorer application token (allow-list limited to the scenario users) with the administrator tool, store them outside the repository, and record in `README.md` only how they are handed over, never the tokens. Only if the organisers' scorer cannot send a header: set `ALLOW_TOKEN_IN_QUERY` for the application type only, with a short expiry, a low call limit that still allows one full scoring run (about 45 questions) plus a judge's session, and revoke the token after judging; do this only after the T138 log condition holds, and record the change as a `system.config` audit event
 
 **Checkpoint**: T073 to T078 pass; the token-defect matrix gives identical 401s; stories can use tokens in their end-to-end tests.
 
@@ -276,9 +276,9 @@ Single Python service under `app/` (entry point `app/app.py`, package `app/lanes
 
 **Independent Test**: The scenario D9 flow works on the demo page and is rehearsed for the video.
 
-- [ ] T127 [P] [US5] Implement the text demo page in `app/web/index.html`: token entry (kept in session storage only) and a switcher between stored persona tokens, with the decoded identity shown, instead of free role and user pickers; question box, answer, value, sources, refused badge, conversation id
-- [ ] T128 [US5] Serve the page from `/` in `app/lanesure/api.py`
-- [ ] T129 [US5] Add browser speech input and spoken output to `app/web/index.html`; read back any spoken claim number or name for confirmation before sending (research R-11)
+- [X] T127 [P] [US5] Implement the text demo page in `app/web/index.html`: token entry (kept in session storage only) and a switcher between stored persona tokens, with the decoded identity shown, instead of free role and user pickers; question box, answer, value, sources, refused badge, conversation id
+- [X] T128 [US5] Serve the page from `/` in `app/lanesure/api.py`
+- [X] T129 [US5] Add browser speech input and spoken output to `app/web/index.html`; read back any spoken claim number or name for confirmation before sending (research R-11)
 - [ ] T130 [US5] Rehearse the D9 flow on the recording machine's browser; if speech is unsupported, record typed input with spoken output; note the result in `README.md`
 
 ---

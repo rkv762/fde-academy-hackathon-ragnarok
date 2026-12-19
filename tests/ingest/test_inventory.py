@@ -95,3 +95,17 @@ def test_garage_g220_correction_applied(built_index):
     tables = built_index[2]
     ev = [e for e in tables["garages"]["events"] if e["garage_id"] == "G-220" and e["status"] == "cashless"]
     assert ev[0]["date"] == "2026-06-15" and ev[0]["corrected"]
+
+
+def test_reviewed_transcription_is_found_by_whole_pdf_hash():
+    """The decoded image bytes of the addendum differ between macOS and Linux, so its reviewed transcription must also match by the
+    PDF's own hash; otherwise the Linux host would fall back to OCR for the revised depreciation rates."""
+    import hashlib
+    from pathlib import Path
+
+    from lanesure.ingest import vision
+
+    pdf = Path(__file__).resolve().parents[2] / "data" / "documents" / "20_Rate_Card_Addendum_RC-2027-01.pdf"
+    hit = vision.reviewed_transcription(pdf.read_bytes())
+    assert hit is not None and hit.source == "reviewed" and hit.text.strip()
+    assert hashlib.sha256(pdf.read_bytes()).hexdigest() in vision._REVIEWED.read_text(encoding="utf-8")

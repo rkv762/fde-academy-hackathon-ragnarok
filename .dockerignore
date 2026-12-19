@@ -5,8 +5,12 @@ venv
 .venv
 screenshots
 hackathon
-# a locally built index may hold decrypted investigation text: the image builds its own public index
-.index
+# a locally built index may hold decrypted investigation text: the image builds its own public index.
+# Only the helpline-recording transcript cache goes in: it comes from a public file, and faster-whisper is not installed.
+.index/*
+!.index/cache/
+.index/cache/*
+!.index/cache/speech/
 /audit
 /app/audit
 .pytest_cache
