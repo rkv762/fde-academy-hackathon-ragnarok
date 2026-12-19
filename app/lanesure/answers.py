@@ -424,6 +424,13 @@ class Engine:
         low = r.question.lower()
         field_, label = ("email", "Email") if "mail" in low else ("phone", "Phone")
         val = who[field_]
+        if field_ == "email" and val.startswith("*"):
+            # Masked for this role: say so in words instead of printing a long run of asterisks. Exactly the last four characters are
+            # shown (FR-014); `value` keeps the masked string so the answer envelope is unchanged.
+            tail = val[-4:]
+            return Out(f"{label} of the policyholder on {claim['claim_no']} is masked for your role; its last four characters are {tail}.",
+                       val, ["database (customers)"], False, None, "db_fact",
+                       hi=f"{claim['claim_no']} ke policyholder ka {label.lower()} aapke role ke liye masked hai; aakhri chaar akshar {tail} hain.")
         return Out(f"{label} of the policyholder on {claim['claim_no']}: {val}.", val, ["database (customers)"], False, None, "db_fact",
                    hi=f"{claim['claim_no']} ke policyholder ka {label.lower()}: {val}.")
 

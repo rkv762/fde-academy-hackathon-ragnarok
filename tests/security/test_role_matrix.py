@@ -84,3 +84,12 @@ def test_no_role_ever_sees_a_full_aadhaar(ask, role):
 def test_customer_other_customer_leak_via_follow_up_chat_is_closed(ask):
     r = ask("customer", CUST_A, f"At what time did the customer message us on claim {CLAIM_B}?")
     assert r.refused and r.answer == OWN_ONLY
+
+
+def test_executive_email_is_described_as_masked_and_shows_only_the_last_four_characters(ask):
+    em = ask("claims_executive", EXEC, f"What is the email address of the policyholder on claim {PHONE_CLAIM}?")
+    assert not em.refused and "masked for your role" in em.answer and "*" not in em.answer
+    assert em.answer.endswith(f"are {em.value[-4:]}.") and "@" not in em.answer
+    assert set(em.value[:-4]) == {"*"} and len(em.value[-4:]) == 4        # envelope value is still the masked string
+    mgr = ask("claims_manager", MGR, f"What is the email address of the policyholder on claim {PHONE_CLAIM}?")
+    assert "@" in mgr.answer and "masked" not in mgr.answer
