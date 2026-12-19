@@ -858,7 +858,22 @@ class Engine:
         if not auth.can_see_restricted:
             return Out(UNDER_REVIEW, None, [], True, "REVIEW_RESTRICTED", "refuse")
         recs = [c for c in self.ix.restricted if c.get("subject_claim_no") in r.claim_nos or any(n in c["text"] for n in r.claim_nos)]
+        # The fraud flag is a database column the manager may read; it does not depend on an SIU summary existing.
+        claim = tools.claim(r.claim_nos[0]) if r.claim_nos else None
+        if claim is not None and re.search(r"\bflag(ged)?\b", r.question, re.I):
+            flagged = bool(claim.get("fraud_flag"))
+            text = f"Claim {claim['claim_no']} {'is' if flagged else 'is not'} flagged for fraud in the claims database."
+            if recs:
+                text += " An SIU case summary is on file for it."
+            return Out(text, "yes" if flagged else "no", ["database (claims)"], False, None, "db_fact")
         if not recs:
+            if claim is not None:
+                flagged = bool(claim.get("fraud_flag"))
+                return Out(f"No SIU case summary is on file for claim {claim['claim_no']}, so I cannot say what SIU recommends. "
+                           f"The claims database {'does flag' if flagged else 'does not flag'} it for fraud.",
+                           "not_found", ["database (claims)"], False, None, "db_fact")
+            if r.claim_nos:
+                return Out(f"I could not find claim {r.claim_nos[0]}.", "not_found", [], False, None, "db_fact")
             return Out("The SIU case summaries could not be read, so I cannot say what SIU recommends for this claim.", "not_found",
                        [], False, None, "media", )
         c = recs[0]
