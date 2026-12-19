@@ -7,7 +7,7 @@ from __future__ import annotations
 
 from typing import Any, Optional, Union
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, PrivateAttr
 
 
 class BodyUser(BaseModel):
@@ -31,6 +31,14 @@ class AnswerEnvelope(BaseModel):
     value: Optional[Union[int, float, str]] = None
     sources: list[str] = Field(default_factory=list)
     refused: bool = False
+    # Machine-readable outcome (answered, clarify, partial, not_found, refused, unavailable, error). It is NOT part of the JSON body,
+    # which keeps the kit's four-field contract; the API sends it in the X-Answer-Status header so a client can tell a clarifying
+    # question or a failure from a real answer (review finding 4).
+    _status: str = PrivateAttr(default="answered")
+
+    @property
+    def status(self) -> str:
+        return self._status
 
 
 def envelope(answer: str, value: Any = None, sources: list[str] | None = None, refused: bool = False) -> AnswerEnvelope:

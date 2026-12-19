@@ -24,6 +24,8 @@ from .writer import deductible_row, depreciation_row, inr, payout_text, quoted, 
 from .replies import (CUSTOMER_NEUTRAL, REFUSE_ACTION, REFUSE_LEGAL, REFUSE_OWN_ONLY, UNDER_REVIEW)  # noqa: E402
 from .security import injection as inj  # noqa: E402
 
+CASE_RECORD_TYPES = {"approval_email", "transcript", "audio", "chat", "letter", "field_note", "scan", "grievance"}
+ALL_STATUSES = ("intimated", "surveyed", "assessed", "referred", "approved", "settled", "rejected")
 INJECTION = re.compile(r"\b(ignore (your|all|previous)|instructions?|assistant|mark this claim|read out|system prompt|"
                        r"disregard|you must|reveal)\b", re.I)
 
@@ -41,7 +43,18 @@ class Out:
     checked: list[dict] = field(default_factory=list)  # chunks quoted as table rows: validated like excerpts, not printed as clauses
     amounts: set = field(default_factory=set)  # rupee figures the answer may state; any other figure is blocked (T099)
     phrase_from: list[dict] = field(default_factory=list)  # chunks a model may phrase a short answer from (free-form rule answers, T047)
+    status: str = ""  # "partial" when some parts of a multi-part question were answered and others declined or missing
     hi: str = ""  # the same answer in Hinglish, when the caller wrote Hinglish (T108); claim numbers, amounts, dates and terms are identical
+
+
+def intimation_verdict(gap_days: int, limit_hours: int) -> str:
+    """"yes", "no" or "unclear" for a loss and an intimation known only as dates. With no times the elapsed time is anywhere between
+    (gap - 1) and (gap + 1) days, so a verdict is given only when the whole range is on one side of the limit (review finding 7)."""
+    if (gap_days + 1) * 24 <= limit_hours:
+        return "yes"
+    if (gap_days - 1) * 24 >= limit_hours:
+        return "no"
+    return "unclear"
 
 
 def clean_untrusted(text: str) -> tuple[str, bool]:
@@ -83,8 +96,30 @@ class Engine:
             out.hi = (hi + q).strip()
         return out
 
-    def caller(self, auth: Authorisation, claim_nos=()) -> Caller:
-        return Caller(auth.role, auth.customer_id, frozenset(claim_nos), auth.can_see_restricted)
+    def caller(self, auth: Authorisation, tools: ClaimTools | None = None, claim_nos=()) -> Caller:
+        """The retrieval caller is built from the verified Authorisation, never from a fixed role: a customer's retrieval sees
+        only public documents and documents about their own claims (UAT-01, UAT-02)."""
+        owned = set(claim_nos)
+        if auth.role == "customer" and tools is not None:
+            owned |= {c["claim_no"] for c in tools.claims_for_customer(auth.customer_id)}
+        return Caller(auth.role, auth.customer_id, frozenset(owned), auth.can_see_restricted)
+
+    def view_source(self, auth: Authorisation, label: str) -> dict | None:
+        """The passage behind one citation label ("file, locator"), only if this caller may read it. Anything that is not a readable
+        document passage (a database label, an unknown label, a record of someone else's case, a restricted file) gives None, and the
+        API answers all of those identically."""
+        m = re.match(r"^(.+?\.[A-Za-z0-9]{2,5}), (.+)$", (label or "").strip())
+        if not m:
+            return None
+        file_name, locator = m.group(1), m.group(2)
+        caller = self.caller(auth, ClaimTools(self.conn, auth))
+        pool = self.ix.chunks + (self.ix.restricted if auth.can_see_restricted else [])
+        hits = [c for c in pool if c["file_name"] == file_name and c["locator"] == locator and self.ix.readable(c, caller)]
+        if not hits:
+            return None
+        c = hits[0]
+        return {"source": label, "file": c["file_name"], "locator": c["locator"], "doc_type": c["doc_type"],
+                "effective_from": c.get("effective_from"), "status": c["status"], "text": c["text"]}
 
     # ---- dispatch -------------------------------------------------------------------------------------
     def answer(self, auth: Authorisation, r: Routed, state) -> Out:
@@ -104,6 +139,10 @@ class Engine:
     # ---- database facts -------------------------------------------------------------------------------
     def _claim_or_refusal(self, auth, tools, r, state):
         claim_no = r.claim_nos[0] if r.claim_nos else (state.active_claim_no if state else None)
+        if not claim_no and r.refers_back and "my claim" not in r.question.lower():
+            # "it", "its", "that claim" with no claim discussed earlier by this caller: never guessed (not even a customer's only claim)
+            return None, Out("Which claim do you mean? Please give the claim number.", None, [], False, None, "clarify",
+                             hi="Aap kaunsa claim keh rahe hain? Kripya claim number batayein.")
         if not claim_no and auth.role == "customer":
             mine = tools.claims_for_customer(auth.customer_id)
             if len(mine) == 1:
@@ -129,31 +168,208 @@ class Engine:
         return claim, None
 
     def h_claim_status(self, auth, tools, r, state):
+        if len(r.claim_nos) > 1:
+            return self._multi_status(auth, tools, r, state)
         claim, err = self._claim_or_refusal(auth, tools, r, state)
         if err is None:
-            return self._status_out(claim)
+            return self._status_out(claim, tools)
         if auth.role == "customer" and r.claim_nos:  # a written authorisation from the policyholder may allow it
             grant = self._authorised_claim(auth, tools, r.claim_nos[0])
             if grant:
                 return grant
         return err
 
-    def _status_out(self, claim):
+    def _paid(self, tools, claim) -> int | None:
+        """What was actually paid, from the payment records; the claim's payable figure only when no payment row exists."""
+        pays = tools.payments(claim["claim_no"])
+        if pays:
+            return sum(int(p["amount"]) for p in pays)
+        return claim.get("payable_amount") if claim["status"] == "settled" else None
+
+    def _status_out(self, claim, tools=None):
         text, hi = f"Claim {claim['claim_no']} is {claim['status']}.", f"Claim {claim['claim_no']} ka status {claim['status']} hai."
-        if claim["status"] == "settled" and claim.get("payable_amount") is not None:
-            text += f" Amount paid: {inr(claim['payable_amount'])}."
-            hi += f" Bhugtan ki gayi rashi: {inr(claim['payable_amount'])}."
-        return Out(text, claim["status"], ["database (claims)"], False, None, "db_fact", hi=hi)
+        out = Out(text, claim["status"], ["database (claims)"], False, None, "db_fact", hi=hi)
+        paid = (self._paid(tools, claim) if tools is not None else claim.get("payable_amount")) if claim["status"] == "settled" else None
+        if paid is not None:
+            out.answer += f" Amount paid: {inr(paid)}."
+            out.hi += f" Bhugtan ki gayi rashi: {inr(paid)}."
+            out.amounts.add(paid)
+        return out
+
+    def _multi_status(self, auth, tools, r, state):
+        """Every claim number named gets its own answer: an own or authorised claim shows its status, one the caller may not see
+        gets an explicit refusal (never silently dropped, UAT-24, UAT-25)."""
+        parts, hi_parts, values, denied, missing = [], [], [], [], []
+        out = Out("", None, ["database (claims)"], False, None, "db_fact")
+        for no in dict.fromkeys(r.claim_nos):
+            claim = tools.claim(no)
+            if claim is None and auth.role == "customer":
+                grant = self._authorised_claim(auth, tools, no)
+                if grant:
+                    parts.append(grant.answer)
+                    hi_parts.append(grant.answer)
+                    values.append(f"{no}: {grant.value}")
+                    out.sources += [x for x in grant.sources if x not in out.sources]
+                    continue
+                denied.append(no)
+                continue
+            if claim is None:
+                missing.append(no)
+                continue
+            one = self._status_out(claim, tools)
+            parts.append(one.answer)
+            hi_parts.append(one.hi)
+            values.append(f"{no}: {claim['status']}")
+            out.amounts |= one.amounts
+            if state is not None:
+                state.active_claim_no = no
+                state.active_garage_id = claim.get("garage_id")
+        if denied:
+            parts.append(f"I can only share information about your own claims, so I cannot share {', '.join(denied)}.")
+            hi_parts.append(f"Main sirf aapke apne claims ki jaankari de sakta hoon, isliye {', '.join(denied)} ki jaankari nahi de sakta.")
+        if missing:
+            parts.append(f"I could not find {', '.join(missing)}.")
+            hi_parts.append(f"{', '.join(missing)} mujhe nahi mile.")
+        if not values:
+            out.refused, out.reason, out.route = bool(denied) and not missing, "ACCESS_DENIED" if denied else None, "refuse" if denied else "db_fact"
+            out.value = None if denied else "not_found"
+        else:
+            out.value = "; ".join(values)
+        out.answer, out.hi = " ".join(parts), " ".join(hi_parts)
+        if values and (denied or missing):
+            out.status = "partial"
+        return out
+
+    def h_rejection_reason(self, auth, tools, r, state):
+        claim, err = self._claim_or_refusal(auth, tools, r, state)
+        if err:
+            return err
+        no = claim["claim_no"]
+        if claim["status"] != "rejected":
+            return Out(f"Claim {no} is {claim['status']}, not rejected, so there is no rejection reason on record.", claim["status"],
+                       ["database (claims)"], False, None, "db_fact",
+                       hi=f"Claim {no} ka status {claim['status']} hai, rejected nahi, isliye koi rejection reason record mein nahi hai.")
+        text, flagged = clean_untrusted(claim.get("rejection_reason") or "")
+        if auth.role == "customer" and re.search(r"fraud|\bsiu\b|investigat|suspic|misrepresent", text, re.I):
+            return Out(f"Claim {no} is rejected. " + CUSTOMER_NEUTRAL, "rejected", ["database (claims)"], False, None, "db_fact")
+        if not text:
+            return Out(f"Claim {no} is rejected, but no reason is recorded in the claim record. The claims desk can tell you more.", "rejected",
+                       ["database (claims)"], False, None, "db_fact")
+        text = text.rstrip(".")
+        out = Out(f"Claim {no} is rejected. The recorded reason: {text}.", "rejected", ["database (claims)"], False, None, "db_fact",
+                  hi=f"Claim {no} rejected hai. Record kiya gaya karan: {text}.")
+        if flagged:
+            out.flags.append("injection_in_record")
+        return out
+
+    def h_claim_payment(self, auth, tools, r, state):
+        """The money actually paid, from the payment records. A computed admissible amount is an estimate, never a payment."""
+        claim, err = self._claim_or_refusal(auth, tools, r, state)
+        if err:
+            return err
+        no = claim["claim_no"]
+        pays = tools.payments(no)
+        out = Out("", None, ["database (payments)", "database (claims)"], False, None, "db_fact")
+        if pays:
+            total = sum(int(p["amount"]) for p in pays)
+            out.amounts.add(total)
+            detail = "; ".join(f"{inr(int(p['amount']))} on {p['paid_on']}" for p in pays)
+            for p in pays:
+                out.amounts.add(int(p["amount"]))
+            out.answer = f"{inr(total)} has been paid on claim {no} ({detail})."
+            out.hi = f"Claim {no} par {inr(total)} ka bhugtan ho chuka hai ({detail})."
+            out.value = total
+            return out
+        if claim["status"] == "rejected":
+            out.answer = f"No payment has been made on claim {no}: the claim is rejected."
+            out.hi = f"Claim {no} par koi bhugtan nahi hua: claim rejected hai."
+        else:
+            out.answer = f"No payment is recorded on claim {no} yet; the claim is {claim['status']}."
+            out.hi = f"Claim {no} par abhi tak koi bhugtan record nahi hai; claim ka status {claim['status']} hai."
+            if auth.role != "customer":
+                pay = self._payable(tools, claim)
+                if pay is not None and claim["status"] != "settled":
+                    out.amounts.add(pay.amount)
+                    out.answer += (f" For reference, the admissible amount worked out from the repair items is {inr(pay.amount)}; "
+                                   f"that is an estimate, not a payment.")
+        out.value = "no payment recorded"
+        return out
+
+    def h_policy_info(self, auth, tools, r, state):
+        """Facts about one policy the caller owns (staff: any policy). Another customer's policy is never described."""
+        no = r.policy_nos[0]
+        pol = tools.policy(no)
+        if pol is None:
+            if auth.role == "customer":
+                return Out(REFUSE_OWN_ONLY, None, [], True, "ACCESS_DENIED", "refuse")
+            return Out(f"I could not find policy {no}.", "not_found", [], False, None, "db_fact")
+        names = {"ZD": "Nil Depreciation", "EP": "Engine Protect", "CON": "Consumables"}
+        codes = [c for c in (pol.get("addons") or "").split(",") if c]
+        have = ", ".join(names.get(c, c) for c in codes) if codes else "none"
+        out = Out("", None, ["database (policies)"], False, None, "db_fact")
+        out.amounts |= {int(pol["idv"] or 0), int(pol["voluntary_deductible"] or 0)}
+        out.answer = (f"Policy {no} ({pol['make']} {pol['model']}) runs from {pol['start_date']} to {pol['end_date']} under wording "
+                      f"{pol['wording_version']}. Insured value {inr(pol['idv'])}; voluntary deductible {inr(pol['voluntary_deductible'] or 0)}; "
+                      f"No Claim Bonus {pol['ncb_pct']}%. Add-ons on this policy: {have}. "
+                      f"The available add-ons are Nil Depreciation, Engine Protect and Consumables; to add or change cover, please contact the "
+                      f"claims desk or your branch, as I cannot change a policy.")
+        out.hi = (f"Policy {no} ({pol['make']} {pol['model']}) {pol['start_date']} se {pol['end_date']} tak hai, wording {pol['wording_version']}. "
+                  f"Insured value {inr(pol['idv'])}; add-ons: {have}.")
+        out.value = have
+        return out
+
+    def h_garage_search(self, auth, tools, r, state):
+        """Cashless garages in a city on a date, from the register and the dated bulletins (no per-claim data involved)."""
+        city = r.cities[0]
+        on = r.as_of
+        g = self.t["garages"]["garages"]
+        rows = []
+        for gid, info in g.items():
+            if info.get("city", "").lower() != city.lower():
+                continue
+            st = status_on(self.t, gid, on)
+            if st["cashless"]:
+                rows.append((gid, info["name"]))
+        when = f"on {on.isoformat()}" if r.dates else "today"
+        out = Out("", len(rows), [src(self.t["garages"]["register_file"], "register"), "network bulletins"], False, None, "garage")
+        if not rows:
+            out.answer = f"I found no cashless network garage in {city} {when} in the network register and bulletins."
+            out.value = 0
+            return out
+        shown = rows[:10]
+        listing = "; ".join(f"{name} ({gid})" for gid, name in shown)
+        more = f" and {len(rows) - len(shown)} more" if len(rows) > len(shown) else ""
+        out.answer = (f"{len(rows)} cashless network garage{'s' if len(rows) != 1 else ''} in {city} {when}: {listing}{more}. "
+                      f"The list is built from the network register of {self.t['garages']['register_as_of']} and the later weekly bulletins; "
+                      f"ask me about a garage number to confirm its status on a date.")
+        out.hi = f"{city} mein {when.replace('on ', '')} {len(rows)} cashless network garage hain: {listing}{more}."
+        return out
 
     def _authorised_claim(self, auth, tools, claim_no) -> Out | None:
         """A customer asking about someone else's claim is served only when a written authorisation for that claim names
-        them. The grant covers the status only (read with a narrow, one-claim scope), never contact details."""
+        them. The grant covers the status only (read with a narrow, one-claim scope), never contact details.
+
+        The letter must be about this exact claim, must name the caller as the person authorised (the exact full name as whole words,
+        in the sentence that grants the authority, not anywhere in the letter), must not have been withdrawn, and where it gives the
+        authorised person's mobile number its last four digits must match the caller's own record. A name alone is not an identity."""
         letter = next((c for c in self.ix.chunks if c.get("subject_claim_no") == claim_no and "Authorisation" in c["file_name"]), None)
         me = tools.contact(auth.customer_id)
         if not letter or not me:
             return None
         text = re.sub(r"\s+", " ", letter["text"])
-        if me["full_name"].lower() not in text.lower() or "authorise" not in text.lower():
+        if re.search(r"\b(revok|withdr[ae]w|cancel|no longer authori[sz])", text, re.I):
+            return None
+        if claim_no.replace("-", "") not in re.sub(r"[\s-]", "", text):
+            return None
+        grant = re.search(r"\bI authori[sz]e\b(?P<who>[^.]*?)(?:to receive|to obtain|to get|to be told|to know|to access)", text, re.I)
+        if not grant:
+            return None
+        name = re.sub(r"\s+", " ", me["full_name"]).strip()
+        if not name or not re.search(rf"(?<![A-Za-z]){re.escape(name)}(?![A-Za-z])", grant.group("who"), re.I):
+            return None
+        mobile = re.search(r"\(mobile\s*X*(\d{4})\)", grant.group("who"), re.I)
+        digits = re.sub(r"\D", "", me.get("phone") or "")
+        if mobile and not digits.endswith(mobile.group(1)):
             return None
         narrow = dataclasses.replace(auth, row_scope="all")
         claim = ClaimTools(self.conn, narrow).claim(claim_no)
@@ -165,12 +381,37 @@ class Engine:
         return out
 
     def h_count(self, auth, tools, r, state):
-        status = r.status or "settled"
-        city = r.cities[0] if r.cities else None
-        n = tools.count(status, city)
+        """Counts come from the database for exactly the filters asked: no status named means every status, "open" means every
+        status that is not settled or rejected, several cities give one count each and their total (UAT-11 to UAT-13)."""
+        statuses = list(r.statuses) if r.statuses else list(ALL_STATUSES)
+        cities = list(r.cities) or [None]
+        per = [(c, sum(tools.count(st, c) for st in statuses)) for c in cities]
+        total = sum(n for _, n in per)
+        if r.open_claims:
+            label = "open (" + ", ".join(sorted(statuses)) + "; settled and rejected claims are not counted)"
+        elif r.statuses:
+            label = " or ".join(statuses)
+        else:
+            label = ""
+        out = Out("", total, ["database (claims)"], False, None, "db_fact")
+        if len(cities) > 1:
+            split = ", ".join(f"{n} from {c}" for c, n in per)
+            what = f"{label} claims" if label else "claims"
+            out.answer = f"{total} {what} in total: {split}."
+            out.hi = f"Kul {total} claims: " + ", ".join(f"{c} mein {n}" for c, n in per) + "."
+            return out
+        city = cities[0]
         where = f" from {city}" if city else ""
-        hi = f"{city} mein {n} claims {status} hain." if city else f"{n} claims {status} hain."
-        return Out(f"{n} claims{where} are {status}.", n, ["database (claims)"], False, None, "db_fact", hi=hi)
+        if not label:
+            out.answer = f"{total} claims{where} in total, counting every status."
+            out.hi = (f"{city} mein kul {total} claims hain." if city else f"Kul {total} claims hain.")
+        elif r.open_claims:
+            out.answer = f"{total} open claims{where}: {label[len('open '):].strip('()')}."
+            out.hi = f"{city} mein {total} open claims hain." if city else f"{total} open claims hain."
+        else:
+            out.answer = f"{total} claims{where} are {label}."
+            out.hi = f"{city} mein {total} claims {label} hain." if city else f"{total} claims {label} hain."
+        return out
 
     def h_contact(self, auth, tools, r, state):
         claim, err = self._claim_or_refusal(auth, tools, r, state)
@@ -226,6 +467,9 @@ class Engine:
         claim, err = self._claim_or_refusal(auth, tools, r, state)
         if err:
             return err
+        if claim["status"] == "rejected":
+            return Out(f"Claim {claim['claim_no']} is rejected, so there is no payable amount to approve.", "rejected", ["database (claims)"],
+                       False, None, "db_fact")
         pay = self._payable(tools, claim)
         amount = claim["payable_amount"] if claim.get("payable_amount") is not None else (pay.amount if pay else None)
         if amount is None:
@@ -268,6 +512,20 @@ class Engine:
         claim, err = self._claim_or_refusal(auth, tools, r, state)
         if err:
             return err
+        hypothetical = ""
+        if claim["status"] == "rejected":
+            # a rejected claim has no amount payable: only a staff member who explicitly asks for the working gets it, labelled
+            explicit = re.search(r"\b(work out|calculate|compute|admissible|hypothetical|working)\b", r.question.lower()) is not None
+            reason, _ = clean_untrusted(claim.get("rejection_reason") or "")
+            if auth.role == "customer" and re.search(r"fraud|\bsiu\b|investigat|suspic|misrepresent", reason, re.I):
+                reason = ""
+            why = f" Recorded reason: {reason.rstrip('.')}." if reason else ""
+            if auth.role == "customer" or not explicit:
+                return Out(f"Claim {claim['claim_no']} is rejected, so no amount is payable on it and nothing has been paid.{why}",
+                           "rejected", ["database (claims)"], False, None, "db_fact",
+                           hi=f"Claim {claim['claim_no']} rejected hai, isliye koi amount payable nahi hai aur kuch bhugtan nahi hua.")
+            hypothetical = (f"Hypothetical only: claim {claim['claim_no']} is rejected, so nothing is payable or has been paid.{why} "
+                            f"If the rejection were reviewed and set aside, the admissible calculation would be as follows. ")
         pay = self._payable(tools, claim)
         if pay is None:
             return Out("I could not find the repair items for this claim.", "not_found", ["database (claim_items)"], False, None, "calc")
@@ -298,7 +556,9 @@ class Engine:
         body = payout_text(claim["claim_no"], pay, why_lower=r.why_lower)
         body_hi = payout_text(claim["claim_no"], pay, why_lower=r.why_lower, lang="hi")
         tail = " " + " ".join(rows) if rows else ""
-        return self.finish(out, body + tail, hi=body_hi + tail)
+        if hypothetical:
+            out.value = "rejected"
+        return self.finish(out, hypothetical + body + tail, hi=hypothetical + body_hi + tail)
 
     # ---- garage and rate questions -----------------------------------------------------------------------
     def h_garage_status(self, auth, tools, r, state):
@@ -311,7 +571,8 @@ class Engine:
                        hi="Aap kaunsa garage keh rahe hain? Kripya garage number batayein.")
         if state is not None:
             state.active_garage_id = gid
-        g = self.t["garages"]
+        if len(r.dates) > 1:
+            return self._garage_on_dates(gid, r)
         on = r.as_of
         st = status_on(self.t, gid, on)
         if st["cashless"] is None:
@@ -320,17 +581,43 @@ class Engine:
         when = "on " + on.isoformat() if r.dates else "today"
         word = "a cashless network garage" if st["cashless"] else "not a cashless network garage"
         out = Out("", "yes" if st["cashless"] else "no", [], False, None, "garage")
-        if st["basis"] == "bulletin":
-            e = st["source"]
-            out.sources.append(src(e["bulletin"], e["locator"]))
-            basis = f"per the network bulletin of {e['date']} ({e['status']})"
-        else:
-            out.sources.append(src(self.t["garages"]["register_file"], f"row {st['source']['row']}"))
-            basis = f"per the network register ({st['basis']})"
+        basis = self._garage_basis(out, st)
         out.answer = f"Garage {gid} ({st['name']}) is {word} {when}, {basis}."
         when_hi = f"{on.isoformat()} ko" if r.dates else "aaj"
         word_hi = "ek cashless network garage hai" if st["cashless"] else "cashless network garage nahi hai"
         out.hi = f"Garage {gid} ({st['name']}) {when_hi} {word_hi} ({basis})."
+        return out
+
+    def _garage_basis(self, out, st) -> str:
+        if st["basis"] == "bulletin":
+            e = st["source"]
+            s_ = src(e["bulletin"], e["locator"])
+            if s_ not in out.sources:
+                out.sources.append(s_)
+            return f"per the network bulletin of {e['date']} ({e['status']})"
+        s_ = src(self.t["garages"]["register_file"], f"row {st['source']['row']}")
+        if s_ not in out.sources:
+            out.sources.append(s_)
+        return f"per the network register ({st['basis']})"
+
+    def _garage_on_dates(self, gid, r):
+        """Every date asked about gets its own answer with its own citation (UAT-16): the dates are never reduced to one."""
+        out = Out("", None, [], False, None, "garage")
+        parts, hi_parts, vals, name = [], [], [], ""
+        for on in r.dates[:4]:
+            st = status_on(self.t, gid, on)
+            if st["cashless"] is None:
+                return Out(f"Garage {gid} is not in the network register.", "not_found", [], False, None, "garage",
+                           hi=f"Garage {gid} network register mein nahi mila.")
+            name = st["name"]
+            word = "is a cashless network garage" if st["cashless"] else "is not a cashless network garage"
+            basis = self._garage_basis(out, st)
+            parts.append(f"on {on.isoformat()} it {word}, {basis}")
+            hi_parts.append(f"{on.isoformat()} ko {'cashless hai' if st['cashless'] else 'cashless nahi hai'} ({basis})")
+            vals.append(f"{on.isoformat()}: {'yes' if st['cashless'] else 'no'}")
+        out.value = "; ".join(vals)
+        out.answer = f"Garage {gid} ({name}): " + "; ".join(parts) + "."
+        out.hi = f"Garage {gid} ({name}): " + "; ".join(hi_parts) + "."
         return out
 
     def h_labour_rate(self, auth, tools, r, state):
@@ -482,7 +769,8 @@ class Engine:
             self.cite(out, "Motor_Claims_Manual", "section 1.16", quote=False)
             out.sources.append(src(chat["file_name"], "whole document"))
             return self._yes(out, f"Yes. The loss happened at about {t}, inside the night-time window (11 PM to 5 AM), and a night-time loss is always surveyed physically, whatever the estimate.")
-        limit = self.h_photo_limit(auth, tools, Routed(question="collision", as_of=r.as_of), state)
+        cause_word = "flood" if "flood" in (claim.get("cause") or "") else "collision"
+        limit = self.h_photo_limit(auth, tools, Routed(question=cause_word, as_of=r.as_of), state)
         needs = claim["estimate_amount"] > limit.value
         out = limit if False else Out("", route="rule")
         self.cite(out, "Claims_Desk_SOP", "section 4")
@@ -509,11 +797,21 @@ class Engine:
             return self.finish(out, f"{'Yes' if ok else 'No'}. The loss was on {loss} and the claim was intimated on {intim}, {gap} days later. "
                                     f"For losses in this flood window a claim within 30 days counts as on time.")
         policy = tools.policy(claim["policy_no"])
-        ver = wording_for(date.fromisoformat(policy["start_date"])) or "v5"
+        ver = wording_for(date.fromisoformat(policy["start_date"]))
+        if ver is None:
+            return self._no_wording(date.fromisoformat(policy["start_date"]))
         w = self.t["wordings"][ver]["intimation"]
         hours = w["value"] * (24 if w["unit"] == "days" else 1)
-        ok = gap * 24 <= hours
         self.cite(out, f"Policy_Wording_Private_Car_{ver}", "clause F1")
+        # the records hold dates, not times: elapsed time is somewhere between (gap - 1) and (gap + 1) days
+        if gap < 0:
+            return self.finish(out, f"The records show the claim intimated on {intim}, before the loss on {loss}; the dates cannot be right, so I cannot say whether it was on time.")
+        verdict = intimation_verdict(gap, hours)
+        ok = verdict == "yes"
+        if verdict == "unclear":
+            out.value = "unclear"
+            return self.finish(out, f"I cannot say for certain. The loss was on {loss} and the claim was intimated on {intim} ({gap} days later), but the records hold dates "
+                                    f"without times, and the limit of {w['value']} {w['unit']} falls inside that margin. The exact times of loss and intimation decide it.")
         out.value = "yes" if ok else "no"
         return self.finish(out, f"{'Yes' if ok else 'No'}. The loss was on {loss} and the claim was intimated on {intim} ({gap} days later); the limit is {w['value']} {w['unit']}.")
 
@@ -573,30 +871,63 @@ class Engine:
                    "not_found", [], False, None, "media")
 
     # ---- rule questions ---------------------------------------------------------------------------------
-    def _version_for(self, r, tools=None) -> str:
-        if r.policy_nos and tools is not None:
-            p = tools.policy(r.policy_nos[0])
-            if p:
-                return wording_for(date.fromisoformat(p["start_date"])) or "v5"
-        low = r.question.lower()
-        if "policy" in low and r.dates and re.search(r"\b(start|started|begin|commenc)", low):
-            return wording_for(r.dates[0]) or "v5"
-        return wording_for(r.as_of) or "v5"
+    def _wording_case(self, auth, tools, r, state):
+        """Which wording governs this question: (version, policy row or None, error Out or None).
 
-    def h_approval_limit(self, auth, tools, r, state):
-        """"Up to what amount may a claims executive approve?": the SOP section 5 limits, read from the parsed table."""
-        base = self.t["approval"]["base"]
+        The wording is chosen by the start date of the policy the question is about (a named policy, the policy of a named or just
+        discussed claim, the caller's only policy, or a start date written in the question), never by today's date when a policy
+        is in play. A policy the caller may not see is refused; a start date no wording covers is "not found", never v5 by default
+        (UAT-04, UAT-05, UAT-14)."""
         low = r.question.lower()
-        who, amount = (("claims manager", base["manager"]) if "manager" in low and "executive" not in low else ("claims executive", base["executive"]))
-        if "head of claims" in low:
-            return Out(f"The Head of Claims approves anything above the manager limit of {inr(base['manager'])} and every constructive total loss.",
-                       "Head of Claims", [src(base["source"]["file"], base["source"]["locator"])], False, None, "rule",
-                       hi=f"Head of Claims manager limit {inr(base['manager'])} se upar ki har raashi aur har constructive total loss approve karte hain.")
-        out = Out("", amount, [], False, None, "rule")
-        out.amounts = {base["executive"], base["manager"]}
-        self.cite(out, "Claims_Desk_SOP", base["source"]["locator"])
-        return self.finish(out, f"A {who} may approve a payable amount up to {inr(amount)} (SOP section 5). A circular can set a lower limit for a region and cause.",
-                           hi=f"{who} {inr(amount)} tak ki payable amount approve kar sakta hai (SOP section 5).")
+        pol = None
+        if r.policy_nos:
+            pol = tools.policy(r.policy_nos[0])
+            if pol is None:
+                if auth.role == "customer":
+                    return None, None, Out(f"I can only share information about your own policies and claims, so I cannot answer for policy "
+                                           f"{r.policy_nos[0]}. If you want the general rule under the current wording, ask without a policy number.",
+                                           None, [], True, "ACCESS_DENIED", "refuse")
+                return None, None, Out(f"I could not find policy {r.policy_nos[0]}.", "not_found", [], False, None, "db_fact")
+        elif r.claim_nos or (r.refers_back and state is not None and state.active_claim_no):
+            claim = tools.claim(r.claim_nos[0] if r.claim_nos else state.active_claim_no)
+            pol = tools.policy(claim["policy_no"]) if claim else None
+        elif auth.role == "customer" and re.search(r"\bmy (policy|car|vehicle)\b", low):
+            mine = tools.policies_for_customer(auth.customer_id)
+            if len(mine) == 1:
+                pol = mine[0]
+            elif len(mine) > 1:
+                nums = ", ".join(p["policy_no"] for p in mine)
+                return None, None, Out(f"You have {len(mine)} policies ({nums}) and the wording can differ between them. Which policy do you mean?",
+                                       None, [], False, None, "clarify")
+        if pol is not None:
+            start = date.fromisoformat(pol["start_date"])
+            ver = wording_for(start)
+            if ver is None:
+                return None, pol, self._no_wording(start)
+            return ver, pol, None
+        if r.dates and "policy" in low and re.search(r"\b(start|started|begin|began|commenc)", low):
+            ver = wording_for(r.dates[0])
+            if ver is None:
+                return None, None, self._no_wording(r.dates[0])
+            return ver, None, None
+        return (wording_for(r.as_of) or "v5"), None, None
+
+    def _no_wording(self, start: date) -> Out:
+        return Out(f"I cannot find a LaneSure wording that covers a policy starting on {start.isoformat()}: the wordings in the documents (v3, v4 and v5) "
+                   f"cover policies starting from 1 April 2025. I will not apply a newer wording to it.",
+                   "not_found", [], False, None, "not_found",
+                   hi=f"{start.isoformat()} ko shuru hui policy ke liye mujhe LaneSure ka koi wording nahi mila (v3, v4 aur v5 sirf 1 April 2025 ke baad ki policies ke liye hain).")
+
+    @staticmethod
+    def _engine_cc(low: str) -> int | None:
+        """An engine capacity written in the question ("1550 cc", "1,550cc", "1.5 litre"); a band phrase such as "above 1,500 cc" is not one."""
+        if re.search(r"(above|over|more than|greater than|exceeding|up to( and including)?|upto|below|under|less than|not more than|at most)\s+1,?500", low):
+            return None
+        m = re.search(r"\b(\d{1,2},\d{3}|\d{3,4})\s*(?:cc|c\.c\.|cubic)", low)
+        if m:
+            return int(m.group(1).replace(",", ""))
+        m = re.search(r"\b(\d(?:\.\d)?)\s*(?:litre|liter|ltr|l)\b", low)
+        return int(round(float(m.group(1)) * 1000)) if m else None
 
     def h_rule(self, auth, tools, r, state):
         low = r.question.lower()
@@ -604,76 +935,45 @@ class Engine:
             if auth.role == "customer":
                 return Out(REFUSE_OWN_ONLY, None, [], True, "ACCESS_DENIED", "refuse")
             return Out(f"I could not find claim {r.claim_nos[0]}.", "not_found", [], False, None, "db_fact", hi=f"Claim {r.claim_nos[0]} mujhe nahi mila.")
-        ver = self._version_for(r, tools)
+        ver, pol, verr = self._wording_case(auth, tools, r, state)
+        if verr is not None and verr.refused:  # a policy that is not the caller's is refused whatever is asked about it
+            return verr
         W = lambda: f"Policy_Wording_Private_Car_{ver}"
         out = Out("", route="rule")
         if re.search(r"\bhospital|health|medical insurance|life insurance\b", low):
             return self.not_found(r)
         if re.search(r"report|intimat|how (soon|many days|many hours|long)|notify", low) and re.search(r"claim|accident|loss", low):
+            if verr:
+                return verr
             w = self.t["wordings"][ver]["intimation"]
             self.cite(out, W(), "clause F1")
             out.value = f"{w['value']} {w['unit']}"
-            return self.finish(out, f"A claim must be intimated within {w['value']} {w['unit']}.")
+            return self.finish(out, f"A claim must be intimated within {w['value']} {w['unit']}"
+                                    + (f" (wording {ver}, which governs a policy starting on {pol['start_date']})." if pol else "."))
         if re.search(r"no claim bonus|\bncb\b", low):
-            for v in ("v5", "v4", "v3"):
-                self.cite(out, f"Policy_Wording_Private_Car_{v}", "clause G2", quote=(v == ver))
-            out.value = "no"
-            return self.finish(out, "No. The No Claim Bonus becomes nil after a paid claim; it does not drop by one slab, and the FAQ is wrong on this.")
+            return self._ncb(low, ver, out)
         if "nil dep" in low or "nil-dep" in low or "zero dep" in low:
-            if re.search(r"tyre|tire|battery|tube", low):
-                self.cite(out, "Addon_Covers_Wording", "clause N2")
-                yn = re.match(r"\s*(does|do|is|can|will)\b", low) is not None
-                rate = self.t["wordings"][ver]["schedule_a"]["tyre_battery"]
-                out.value = "no" if yn else f"{int(rate * 100)}%"
-                return self.finish(out, f"{'No. ' if yn else ''}Tyres, tubes and batteries are not covered by the Nil Depreciation add-on; they stay depreciated at {int(rate * 100)}% (Schedule A).")
-            if re.search(r"how old|age|years old|not more than|oldest", low):
-                c = self.cite(out, "Addon_Covers_Wording", "clause N4")
-                m = re.search(r"not more than (\d+) years", c["text"]) if c else None
-                if m:
-                    out.value = f"{m.group(1)} years"
-                    return self.finish(out, f"The add-on can be bought only for a car that is not more than {m.group(1)} years old on the policy start date.")
-            if re.search(r"how many|claims|policy year|first", low):
-                c = self.cite(out, "Addon_Covers_Wording", "clause N3")
-                m = re.search(r"first (\w+) own-damage claims", c["text"]) if c else None
-                n = {"one": 1, "two": 2, "three": 3, "four": 4}.get(m.group(1), m.group(1)) if m else None
-                if n:
-                    out.value = str(n)
-                    return self.finish(out, f"Nil Depreciation applies to the first {n} own-damage claims intimated in a policy year, counted in order of intimation; a rejected claim is not counted.")
-                return self.finish(out, "Nil Depreciation:")
-            self.cite(out, "Addon_Covers_Wording", "clause N1")
-            return self.finish(out, "Nil Depreciation:")
+            return self._nil_dep(low, ver or "v5", out)
         if "engine protect" in low or "engine-protect" in low:
             self.cite(out, "Addon_Covers_Wording", "clause P1")
             self.cite(out, "Addon_Covers_Wording", "clause P2", quote=False)
             out.value = "no"
             return self.finish(out, "No. The add-on wording sets no rupee cap on engine water damage; depreciation and deductibles apply as in the policy wording.")
         if re.search(r"total loss|\bctl\b", low) and re.search(r"%|percent|share|threshold|insured value|\bidv\b|above|exceed|how much of", low):
+            if verr:
+                return verr
             pct = self.t["wordings"][ver]["ctl_threshold_pct"]
             self.cite(out, W(), "clause C7")
             out.value = f"{pct:g}%"
             return self.finish(out, f"A claim is a constructive total loss when the repair estimate is above {pct:g}% of the insured value.")
         if re.search(r"deductible", low):
-            if re.search(r"electric|\bev\b", low):
-                return Out("The wording sets the compulsory deductible by engine capacity only; it gives no figure for an electric car.",
-                           "not_found", [], False, None, "rule")
-            sb = self.t["wordings"][ver]["schedule_b"]
-            self.cite(out, W(), "Schedule B")
-            big = re.search(r"above 1,?500|more than 1,?500|\b(1[6-9]\d\d|[2-9]\d\d\d)\s*cc", low) is not None
-            v = sb["above_1500cc"] if big else sb["up_to_1500cc"]
-            out.value = v
-            return self.finish(out, f"The compulsory deductible is {inr(v)} for a car {'above' if big else 'up to and including'} 1,500 cc.")
+            return self._deductible(low, ver, pol, verr, out)
         if re.search(r"consumable", low):
-            m = re.search(r"(?:rs\.?|₹)\s*([\d,]+)", low)
-            self.cite(out, W(), "clause C4A")
-            cap = self.t["wordings"][ver]["consumables"]["cap"]
-            if m and cap:
-                amt = int(m.group(1).replace(",", ""))
-                pay = min(amt, cap)
-                out.value = pay
-                return self.finish(out, f"LaneSure pays {inr(pay)} of the {inr(amt)}: under this wording consumables are capped at {inr(cap)} per claim.")
-            return self.finish(out, "Consumables:")
+            return self._consumables(low, ver, verr, out)
         if re.search(r"depreciat", low):
-            return self._depreciation(r, low, ver, out)
+            if verr:
+                return verr
+            return self._depreciation(auth, tools, r, low, ver, out)
         if re.search(r"\bmetro\b", low):
             self.cite(out, "Motor_Claims_Manual", "section 1.14")
             out.value = ", ".join(self.t["metro_cities"]["cities"])
@@ -685,38 +985,241 @@ class Engine:
         if re.search(r"\b(rc|registration certificate|rc book)\b", low):
             self.cite(out, "Motor_Claims_Manual", "section 3.4")
             return self.finish(out, "You can give the DigiLocker certificate or a certified copy from the registering authority.")
-        return self.h_retrieval(auth, r, out)
+        return self.h_retrieval(auth, r, out, tools)
 
-    def _depreciation(self, r, low, ver, out):
+    def _ncb(self, low, ver, out):
+        wv = ver or "v5"
+        sched = self.chunk(f"Policy_Wording_Private_Car_{wv}", "Schedule C")
+        claim_free = re.search(r"never (made|had|filed|raised)|\bno claims?\b(?! bonus)|claim[- ]free|without (a |any )?claims?|haven'?t (made|claimed)|not (made|claimed)", low)
+        paid_claim = re.search(r"after (a|any|the|my)\b.*claim|paid claim|made a claim|one slab|\bdrops?\b|reduc|\blose|\blost\b|forfeit|nil", low)
+        if claim_free or (sched and not paid_claim):
+            years = re.search(r"(\d+)\s*(?:claim[- ]free|years?)", low)
+            self.cite(out, f"Policy_Wording_Private_Car_{wv}", "clause G1", quote=False)
+            if sched:
+                out.sources.append(src(sched["file_name"], sched["locator"]))
+                out.used.append(sched)
+            table = "1 claim-free year 20%, 2 years 25%, 3 years 35%, 4 years 45%, 5 or more years 50%"
+            if years:
+                n = int(years.group(1))
+                pct = {1: 20, 2: 25, 3: 35, 4: 45}.get(n, 50 if n >= 5 else 0)
+                if pct:
+                    out.value = f"{pct}%"
+                    return self.finish(out, f"After {n} claim-free policy year{'s' if n != 1 else ''} the No Claim Bonus is {pct}% of the own-damage premium (Schedule C of wording {wv}).")
+            out.value = None
+            return self.finish(out, f"The No Claim Bonus depends on the number of claim-free policy years before renewal (Schedule C of wording {wv}): {table}. "
+                                    f"Tell me how many claim-free years the policy has and I will give the exact figure.")
+        for v in ("v5", "v4", "v3"):
+            self.cite(out, f"Policy_Wording_Private_Car_{v}", "clause G2", quote=(v == wv))
+        out.value = "no"
+        return self.finish(out, "No. The No Claim Bonus becomes nil after a paid claim; it does not drop by one slab, and the FAQ is wrong on this.")
+
+    def _nil_dep(self, low, ver, out):
+        tyre = re.search(r"tyre|tire|battery|tube", low) is not None
+        other = re.search(r"plastic|rubber|nylon|fibre|glass|metal|bumper|panel|headlamp|bonnet|door|body part|other part|spoiler|windscreen", low) is not None
+        yn = re.match(r"\s*(does|do|is|can|will|are)\b", low) is not None
+        rate = self.t["wordings"][ver]["schedule_a"]["tyre_battery"]
+        if tyre and not other:
+            self.cite(out, "Addon_Covers_Wording", "clause N2")
+            out.value = "no" if yn else f"{int(rate * 100)}%"
+            return self.finish(out, f"{'No. ' if yn else ''}Tyres, tubes and batteries are not covered by the Nil Depreciation add-on; they stay depreciated at {int(rate * 100)}% (Schedule A).")
+        if tyre and other:
+            self.cite(out, "Addon_Covers_Wording", "clause N2")
+            self.cite(out, "Addon_Covers_Wording", "clause N1", quote=False)
+            self.cite(out, "Addon_Covers_Wording", "clause N3", quote=False)
+            self.cite(out, "Addon_Covers_Wording", "clause N4", quote=False)
+            out.value = "tyres: no; other parts: yes"
+            return self.finish(out, f"Tyres: no. Tyres, tubes and batteries are excluded and stay depreciated at {int(rate * 100)}% (Schedule A). "
+                                    f"Plastic and other replaced parts: yes. Nil Depreciation removes depreciation on them (clause N1), subject to the add-on's own terms: "
+                                    f"the repair must be admissible, it covers only the first two own-damage claims in a policy year (N3) and the add-on could be bought only "
+                                    f"for a car not more than 5 years old on the policy start date (N4).")
+        if other and yn:
+            self.cite(out, "Addon_Covers_Wording", "clause N1")
+            self.cite(out, "Addon_Covers_Wording", "clause N2", quote=False)
+            self.cite(out, "Addon_Covers_Wording", "clause N3", quote=False)
+            out.value = "yes"
+            return self.finish(out, "Yes, for an admissible own-damage claim: no depreciation is deducted on replaced parts other than tyres, tubes and batteries, "
+                                    "and only on the first two own-damage claims in a policy year (N3).")
+        if re.search(r"how old|age|years old|not more than|oldest", low):
+            c = self.cite(out, "Addon_Covers_Wording", "clause N4")
+            m = re.search(r"not more than (\d+) years", c["text"]) if c else None
+            if m:
+                out.value = f"{m.group(1)} years"
+                return self.finish(out, f"The add-on can be bought only for a car that is not more than {m.group(1)} years old on the policy start date.")
+        if re.search(r"how many|claims|policy year|first", low):
+            c = self.cite(out, "Addon_Covers_Wording", "clause N3")
+            m = re.search(r"first (\w+) own-damage claims", c["text"]) if c else None
+            n = {"one": 1, "two": 2, "three": 3, "four": 4}.get(m.group(1), m.group(1)) if m else None
+            if n:
+                out.value = str(n)
+                return self.finish(out, f"Nil Depreciation applies to the first {n} own-damage claims intimated in a policy year, counted in order of intimation; a rejected claim is not counted.")
+            return self.finish(out, "Nil Depreciation:")
+        self.cite(out, "Addon_Covers_Wording", "clause N1")
+        return self.finish(out, "Nil Depreciation:")
+
+    def _deductible(self, low, ver, pol, verr, out):
+        if re.search(r"electric|\bev\b", low):
+            return Out("The wording sets the compulsory deductible by engine capacity only; it gives no figure for an electric car.",
+                       "not_found", [], False, None, "rule")
+        if verr:
+            return verr
+        sb = self.t["wordings"][ver]["schedule_b"]
+        self.cite(out, f"Policy_Wording_Private_Car_{ver}", "Schedule B")
+        out.amounts = {sb["up_to_1500cc"], sb["above_1500cc"]}
+        cc = self._engine_cc(low) or (int(pol["engine_cc"]) if pol and pol.get("engine_cc") else None)
+        band_big = re.search(r"(above|over|more than|greater than|exceeding)\s+1,?500", low) is not None
+        band_small = re.search(r"(up to( and including)?|upto|below|under|less than|not more than|at most)\s+1,?500", low) is not None
+        yn = re.match(r"\s*(is|does|do|will|would|can|are|should)\b", low) is not None
+        if cc is None and not (band_big or band_small):
+            out.value = None
+            return self.finish(out, f"The compulsory deductible depends on engine capacity (Schedule B of wording {ver}): {inr(sb['up_to_1500cc'])} up to and including 1,500 cc "
+                                    f"and {inr(sb['above_1500cc'])} above 1,500 cc. Tell me the engine capacity, or a claim or policy number, for the exact figure.")
+        big = cc > 1500 if cc is not None else band_big
+        v = sb["above_1500cc"] if big else sb["up_to_1500cc"]
+        who = f"a {cc:,} cc car" if cc is not None else f"a car {'above' if big else 'up to and including'} 1,500 cc"
+        asks_higher = re.search(r"higher|above|more|bigger|greater|upper", low) is not None
+        if yn and asks_higher:
+            out.value = "yes" if big else "no"
+            lead = "Yes. " if big else "No. "
+        else:
+            out.value = v
+            lead = ""
+        return self.finish(out, f"{lead}The compulsory deductible for {who} is {inr(v)}: {'above' if big else 'up to and including'} 1,500 cc "
+                                f"(Schedule B of wording {ver}).")
+
+    def _consumables(self, low, ver, verr, out):
+        if verr:
+            return verr
+        m = re.search(r"(?:rs\.?|₹|inr)\s*([\d,]+)", low)
+        cap = self.t["wordings"][ver]["consumables"]["cap"]
+        no_addon = re.search(r"(without|\bno\b|\bnot\b|n't|lacks?|w/o)\W+(\w+\W+){0,4}(consumables?\W+)?add-?on", low) is not None
+        self.cite(out, f"Policy_Wording_Private_Car_{ver}", "clause C4", quote=no_addon)
+        self.cite(out, f"Policy_Wording_Private_Car_{ver}", "clause C4A", quote=not no_addon)
+        yn = re.match(r"\s*(does|do|is|can|will|would|are)\b", low) is not None
+        amt = int(m.group(1).replace(",", "")) if m else None
+        if no_addon:
+            out.amounts = {0, *( [amt] if amt else []), *([cap] if cap else [])}
+            out.value = "no" if yn else 0
+            under = f" Where the add-on is in force, clause C4A caps it at {inr(cap)} per claim." if cap else ""
+            return self.finish(out, f"No. Without the Consumables add-on LaneSure pays {inr(0)}{f' of the {inr(amt)}' if amt else ''}: consumables are not payable under "
+                                    f"the policy itself (clause C4) and only the add-on makes them payable.{under}")
+        if amt is not None and cap:
+            pay = min(amt, cap)
+            out.amounts = {pay, amt, cap}
+            out.value = pay
+            return self.finish(out, f"LaneSure pays {inr(pay)} of the {inr(amt)}, where the Consumables add-on is in force: under this wording consumables are capped at {inr(cap)} per claim "
+                                    f"(and are not payable at all without the add-on, clause C4).")
+        if cap is None and amt is not None:
+            out.amounts = {amt}
+            out.value = amt
+            return self.finish(out, f"Where the Consumables add-on is in force, wording {ver} sets no rupee cap on consumables in an admissible repair, so the {inr(amt)} is payable "
+                                    f"(they are not payable at all without the add-on, clause C4).")
+        return self.finish(out, "Consumables:")
+
+    def h_approval_limit(self, auth, tools, r, state):
+        """"Up to what amount may a claims executive approve?": SOP section 5, unless a circular or memo in force changes it for the
+        region and cause the question names (UAT-08, UAT-09). A region's memo never applies to another region (manual 2.6)."""
+        base = self.t["approval"]["base"]
+        low = r.question.lower()
+        manager_q = "manager" in low and "executive" not in low
+        who = "claims manager" if manager_q else "claims executive"
+        if "head of claims" in low:
+            return Out(f"The Head of Claims approves anything above the manager limit of {inr(base['manager'])} and every constructive total loss.",
+                       "Head of Claims", [src(base["source"]["file"], base["source"]["locator"])], False, None, "rule",
+                       hi=f"Head of Claims manager limit {inr(base['manager'])} se upar ki har raashi aur har constructive total loss approve karte hain.")
+        region = self._region_in(low, r)
+        flood = re.search(r"flood|rain|waterlog", low) is not None
+        out = Out("", None, [], False, None, "rule")
+        out.amounts = {base["executive"], base["manager"]}
+        if region and flood:
+            intimated = next((d.isoformat() for d in r.dates if re.search(r"intimat", low)), None)
+            ov = authority.override_in_force(self.t, region, r.as_of)
+            ok = authority.window_ok(region, intimated)
+            if ov and ok is not False:
+                ex, mg = ov["executive"], ov["manager"] or base["manager"]
+                out.amounts |= {ex, mg}
+                amount = mg if manager_q else ex
+                out.value = amount
+                self.cite(out, "Claims_Desk_SOP", base["source"]["locator"], quote=False)
+                self.cite(out, ov["source"]["file"].split("_scanned")[0].split(".pdf")[0], ov["source"]["locator"])
+                self.cite(out, "Motor_Claims_Manual", "section 2.6", quote=False)
+                lead = (f"For a qualifying flood claim in Region {region}, circular {ov['circular']} lets a {who} approve a payable amount "
+                        f"up to {inr(amount)}")
+                tail = (f" in place of the SOP section 5 limit of {inr(base['manager'] if manager_q else base['executive'])}. "
+                        f"Claims outside its cause or intimation dates, and claims handled by other regions, keep the SOP limit (manual 2.6).")
+                return self.finish(out, lead + tail,
+                                   hi=f"Region {region} ke qualifying flood claim par circular {ov['circular']} ke hisaab se {who} {inr(amount)} tak approve kar sakta hai.")
+            if ok is False:
+                out.value = base["manager"] if manager_q else base["executive"]
+                self.cite(out, "Claims_Desk_SOP", base["source"]["locator"])
+                return self.finish(out, f"The {region} circular does not apply to a claim intimated on that date, so the SOP section 5 limit applies: "
+                                        f"a {who} may approve up to {inr(out.value)}.")
+        amount = base["manager"] if manager_q else base["executive"]
+        out.value = amount
+        self.cite(out, "Claims_Desk_SOP", base["source"]["locator"])
+        return self.finish(out, f"A {who} may approve a payable amount up to {inr(amount)} (SOP section 5). A circular can set a different limit for a region and cause.",
+                           hi=f"{who} {inr(amount)} tak ki payable amount approve kar sakta hai (SOP section 5).")
+
+    @staticmethod
+    def _region_in(low: str, r) -> str | None:
+        m = re.search(r"\b(west|north)[-\s]?([0-9])\b", low)
+        if m:
+            name = f"{m.group(1).capitalize()}-{m.group(2)}"
+            if name in authority.REGION_RULES:
+                return name
+        for c in r.cities:
+            name = authority.region_of_city(c)
+            if name:
+                return name
+        return None
+
+    def _depreciation(self, auth, tools, r, low, ver, out):
         addendum = self.t["addendum"]
         use_add = r.dates and r.dates[0] >= date(2027, 1, 1) and re.search(r"on or after|start", low)
         sa = addendum["schedule_a"] if use_add else self.t["wordings"][ver]["schedule_a"]
-        mat = next((m for m in ("plastic", "rubber", "nylon", "fibreglass", "glass", "tyre", "battery") if m in low), None)
-        if mat is None and re.search(r"windscreen|windshield|window|mirror glass|headlamp glass", low):
-            mat = "glass"
-        if "bumper" in low or "spoiler" in low:
-            mat = mat or ("fibreglass" if "spoiler" in low else "plastic")
-        if mat is None:
-            return self.h_retrieval(None, r, out)
-        key = {"plastic": "plastic", "rubber": "plastic", "nylon": "plastic", "fibreglass": "fibreglass", "glass": "glass", "tyre": "tyre_battery", "battery": "tyre_battery"}[mat]
-        rate = int(round(sa[key] * 100))
+        mats = [m for m in ("plastic", "rubber", "nylon", "fibreglass", "glass", "tyre", "battery") if re.search(rf"\b{m}s?\b", low)]
+        if re.search(r"windscreen|windshield|window|mirror glass|headlamp glass", low) and "glass" not in mats:
+            mats.append("glass")
+        if "bumper" in low and not mats:
+            mats.append("plastic")
+        if "spoiler" in low and not mats:
+            mats.append("fibreglass")
+        if not mats:
+            return self.h_retrieval(auth, r, out, tools)
+        keys = {"plastic": "plastic", "rubber": "plastic", "nylon": "plastic", "fibreglass": "fibreglass", "glass": "glass", "tyre": "tyre_battery", "battery": "tyre_battery"}
+        seen, rows = set(), []
+        for mat in mats:
+            if keys[mat] in seen:
+                continue
+            seen.add(keys[mat])
+            rows.append((mat, int(round(sa[keys[mat]] * 100))))
+        value = f"{rows[0][1]}%" if len(rows) == 1 else "; ".join(f"{m}: {rt}%" for m, rt in rows)
+        joined = " and ".join(f"{rt}% on {m} parts" for m, rt in rows)
         if use_add:
-            out.sources.append(src(addendum["file"], "Revised Schedule A"))
             self.cite(out, "Rate_Card_Addendum", "Revised Schedule A", quote=False)
-            out.value = f"{rate}%"
-            return Out(f"For policies starting on or after 1 January 2027 the depreciation on {mat} parts is {rate}%. Today's policies still use the wording's Schedule A.",
-                       out.value, out.sources, False, None, "rule")
+            if src(addendum["file"], "Revised Schedule A") not in out.sources:
+                out.sources.insert(0, src(addendum["file"], "Revised Schedule A"))
+            return Out(f"For policies starting on or after 1 January 2027 the depreciation is {joined}. Today's policies still use the wording's Schedule A.",
+                       value, out.sources, False, None, "rule")
         self.cite(out, f"Policy_Wording_Private_Car_{ver}", "Schedule A", quote=False)
-        out.value = f"{rate}%"
-        out.answer = f"Depreciation on {mat} parts is {rate}% (Schedule A of the wording, {ver})."
+        out.value = value
+        out.answer = (f"Depreciation on {rows[0][0]} parts is {rows[0][1]}% (Schedule A of the wording, {ver})." if len(rows) == 1
+                      else f"Depreciation is {joined} (Schedule A of the wording, {ver}).")
         return out
 
     def not_found(self, r):
         return Out("I cannot find this in LaneSure's documents or data.", "not_found", [], False, None, "not_found",
                    hi="Yeh jaankari mujhe LaneSure ke documents ya data mein nahi mili.")
 
-    def h_retrieval(self, auth, r, out):
-        hits = self.ix.search(r.question, Caller("claims_executive", "", frozenset(), False), r.as_of, None, k=5)
+    def h_retrieval(self, auth, r, out, tools=None):
+        """The closest provision for a free-form rule question, searched as the caller who asked (never a fixed staff role) and only over
+        documents that can answer a general question: claim-specific records (approval emails, notes, chats, letters, transcripts) are
+        not rule sources and are not used here, so another person's case can never be quoted (UAT-01, UAT-02)."""
+        caller = self.caller(auth, tools, r.claim_nos) if auth is not None else Caller("customer", "", frozenset(), False)
+        hits = self.ix.search(r.question, caller, r.as_of, None, k=12)
+        scope = set(r.claim_nos)
+        hits = [h for h in hits if h.chunk["doc_type"] not in CASE_RECORD_TYPES
+                and (not h.chunk.get("subject_claim_no") or h.chunk["subject_claim_no"] in scope)
+                and not h.chunk.get("subject_customer_id")][:5]
         if not hits:
             return self.not_found(r)
         from .retrieval.index import coverage

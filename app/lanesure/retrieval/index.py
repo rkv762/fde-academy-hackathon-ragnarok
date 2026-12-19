@@ -151,6 +151,20 @@ class Index:
             return False
         return True
 
+    def readable(self, c: dict, caller: Caller) -> bool:
+        """May this caller read this chunk at all (role, restricted and whose-record rules only, no date or version filter)? Used to show
+        the passage behind a citation: the same access rules as search, so a citation never opens what a search could not return."""
+        if c["status"] in NEVER:
+            return False
+        if c.get("restricted") and not caller.can_see_restricted:
+            return False
+        if ROLE_LEVEL[caller.role] < ROLE_LEVEL.get(c.get("min_role", "customer"), 0):
+            return False
+        claim, cust = c.get("subject_claim_no"), c.get("subject_customer_id")
+        if claim and caller.role == "customer" and claim not in caller.claim_nos:
+            return False
+        return not (cust and caller.role == "customer" and cust != caller.customer_id)
+
     # ---- search -------------------------------------------------------------------------------------
     def search(self, query: str, caller: Caller, as_of: date, wording_version: str | None = None, k: int = 5,
                pool: int = 12) -> list[Hit]:

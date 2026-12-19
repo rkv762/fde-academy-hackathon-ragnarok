@@ -71,6 +71,17 @@ def create_app(verifier: Verifier | None = None, settings: Settings | None = Non
     limiter = RateLimiter(settings.rate_limit_per_credential, settings.rate_limit_per_source)
     throttle = FailureThrottle(settings.auth_failure_limit_per_source, settings.auth_failure_limit_per_credential)
 
+    login_configured = bool(
+        settings.auth_login_enabled
+        and settings.credentials_file
+        and settings.auth_signing_key_file
+        and settings.auth_signing_kid
+        and settings.auth_issuer
+        and settings.auth_audience
+    )
+
+    cred_store = CredentialStore(settings.credentials_file) if login_configured else None
+
     def source_hash(request: Request) -> str:
         host = request.client.host if request.client else "unknown"
         return hmac.new((settings.log_salt or "x").encode(), host.encode(), hashlib.sha256).hexdigest()[:16]
@@ -86,6 +97,8 @@ def create_app(verifier: Verifier | None = None, settings: Settings | None = Non
             cred = app.state.verify(header, types=types, scope=scope)
             if header is not None and request.headers.get("authorization") is None and cred.typ != "application":
                 raise AuthError("query_token_not_application")
+            if cred_store is not None and cred.typ in ("user", "administrator") and cred_store.is_disabled(cred.sub):
+                raise AuthError("account_disabled")  # a disabled account's existing tokens stop working immediately (UAT-30)
         except AuthError as e:
             if on_fail is not None:
                 on_fail()
@@ -142,21 +155,11 @@ def create_app(verifier: Verifier | None = None, settings: Settings | None = Non
     async def health() -> dict:
         return {"status": "ok"}
 
-    login_configured = bool(
-        settings.auth_login_enabled
-        and settings.credentials_file
-        and settings.auth_signing_key_file
-        and settings.auth_signing_kid
-        and settings.auth_issuer
-        and settings.auth_audience
-    )
-
     @app.get("/auth/config", include_in_schema=False)
     async def auth_config() -> JSONResponse:
         return JSONResponse({"login_enabled": login_configured}, headers=NO_STORE)
 
     if login_configured:
-        cred_store = CredentialStore(settings.credentials_file)
         signing_pem = Path(settings.auth_signing_key_file).expanduser().read_text(encoding="utf-8")
         login_failures: dict[tuple[str, str], deque] = defaultdict(deque)
         login_lock = threading.Lock()
@@ -316,7 +319,47 @@ def create_app(verifier: Verifier | None = None, settings: Settings | None = Non
             return rejected("FORBIDDEN", 403, started, JSONResponse({"detail": "Forbidden"}, status_code=403, headers=NO_STORE))
         # 5. pipeline (request.received ... response.sent are written there)
         env = await app.state.pipeline.handle(auth, body.question, body.conversation_id, request_id)
-        return JSONResponse(env.model_dump(), headers=NO_STORE)
+        return JSONResponse(env.model_dump(), headers={**NO_STORE, "X-Answer-Status": getattr(env, "status", "answered")})
+
+    @app.get("/source")
+    async def source(request: Request) -> JSONResponse:
+        """The passage behind a citation, for the signed-in caller only (same credential and access rules as /ask; no static links to
+        files). A read-only GET: `?source=<file, locator>` is a citation label, never data. Anything the caller may not read, or that is
+        not a document passage, gets the same 404 (review finding 5). Application tokens, which must name an acting user in a body, are
+        refused here; the page signs in as a person."""
+        request_id = uuid.uuid4().hex
+        token = audit.begin(settings.audit_dir, request_id, salt=settings.log_salt, hash_resources=settings.audit_hash_resources)
+        try:
+            credential = check(request, "/source", ("user", "application"), "ask")
+            if credential is None:
+                return unauthorized()
+            if not limiter.allow(f"{credential.typ}:{credential.sub}", source_hash(request)):
+                return JSONResponse(envelope(replies.RATE_LIMITED).model_dump(), status_code=429, headers={"Retry-After": "30", **NO_STORE})
+            label = request.query_params.get("source")
+            if not isinstance(label, str) or not label or len(label) > 300:
+                return JSONResponse({"detail": "Invalid request"}, status_code=422, headers=NO_STORE)
+            try:
+                auth = authorisation_from_credential(credential, None)
+            except AuthError:
+                return unauthorized()
+            except (InvalidRole, IdentityMismatch):
+                return JSONResponse({"detail": "Forbidden"}, status_code=403, headers=NO_STORE)
+            engine = app.state.pipeline.engine
+            found = engine.view_source(auth, label) if engine is not None else None
+            if found is not None:
+                from .validate import scrub_envelope  # the same last-line scrubber as every answer: masked fields never leave in clear
+                scrubbed, findings = scrub_envelope(envelope(found["text"]), auth)
+                if findings and findings != ["excerpt_dropped"]:
+                    found = None
+                else:
+                    found = {**found, "text": scrubbed.answer}
+            audit.note("auth.decision", resource_type="document", outcome="allowed" if found else "denied", allowed=bool(found),
+                       reason_code=None if found else "SOURCE_NOT_AVAILABLE")
+            if found is None:
+                return JSONResponse({"detail": "Source not available"}, status_code=404, headers={**NO_STORE, "X-Request-Id": request_id})
+            return JSONResponse(found, headers={**NO_STORE, "X-Request-Id": request_id})
+        finally:
+            audit.end(token)
 
     # ---- administrator routes: audit trail, usage, register, logs (T124). Administrator-type token only. -----------
     def admin_route(path: str, name: str, build: Callable[[Request], dict | list]) -> None:

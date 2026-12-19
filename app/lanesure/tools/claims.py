@@ -35,6 +35,9 @@ class ClaimTools:
     def policy(self, policy_no: str) -> dict | None:
         return self._decide("policy", policy_no, self._one("policy_by_no", policy_no=policy_no))
 
+    def policies_for_customer(self, customer_id: str) -> list[dict]:
+        return sql.run(self.conn, self.auth, "policies_for_customer", {"customer_id": customer_id}).rows
+
     def items(self, claim_no: str) -> list[dict]:
         return sql.run(self.conn, self.auth, "claim_items_for_claim", {"claim_no": claim_no}).rows
 

@@ -53,6 +53,21 @@ class RequestContext:
     routed: Routed | None = None
     amounts: set = field(default_factory=set)
     models: object = None  # the ModelClient, for stages that call a model
+    partial: bool = False
+
+    def status(self, env: AnswerEnvelope) -> str:
+        """The machine-readable outcome of this request (never part of the JSON body, see schemas.AnswerEnvelope)."""
+        if env.refused:
+            return "refused"
+        if self.route in ("error",) or self.refusal_reason in ("INTERNAL", "AUDIT_UNAVAILABLE", "OUTPUT_BLOCKED"):
+            return "error"
+        if self.route in ("timeout", "limit_reached"):
+            return "unavailable"
+        if self.route == "clarify":
+            return "clarify"
+        if env.value == "not_found" or self.route == "not_found":
+            return "not_found"
+        return "partial" if self.partial else "answered"
 
     def time_left(self) -> float:
         """Seconds left before the internal deadline; model-call timeouts are capped by this."""
@@ -70,7 +85,8 @@ Stage = Callable[[RequestContext], None]
 
 
 FOLLOW_UP = re.compile(r"^\s*(and|also|aur|what about|how about|same for|what of)\b", re.I)
-CLAIM_INTENTS = {"claim_status", "approver", "remarks", "contact", "grievance", "calculation", "odometer", "survey_need", "letter_fact"}
+CLAIM_INTENTS = {"claim_status", "approver", "remarks", "contact", "grievance", "calculation", "odometer", "survey_need", "letter_fact",
+                 "rejection_reason", "claim_payment"}
 _GUARD_REPLIES = {"action": ("REFUSE_ACTION", "ACTION_NOT_ALLOWED"), "legal": ("REFUSE_LEGAL", "LEGAL_ADVICE"),
                   "other_insurer": ("REFUSE_OTHER_INSURER", "OTHER_INSURER"), "secret": ("REFUSE_SECRET", "SECRET_REQUEST")}
 
@@ -129,8 +145,22 @@ def stage_route(ctx: RequestContext) -> None:
     if ctx.routed.intent == "rule" and ctx.routed.claim_nos and ctx.state.last_intent in CLAIM_INTENTS \
             and FOLLOW_UP.search(ctx.question):
         ctx.routed.intent = ctx.state.last_intent
+    # "And on 20 August 2026?" after a garage question is the same question about the same garage on another date (UAT-17)
+    if r.intent == "rule" and last == "garage_status" and ctx.state.active_garage_id and (r.dates or FOLLOW_UP.search(ctx.question)) \
+            and not r.claim_nos and not r.policy_nos:
+        r.intent = "garage_status"
+    # "its status now", "how much was paid on it": the claim this caller was just talking about; access is re-checked by the data layer
+    if r.intent == "rule" and r.refers_back and ctx.state.active_claim_no and last in CLAIM_INTENTS and not r.garage_ids:
+        r.intent = last
     ctx.route = ctx.routed.intent
     audit.note("route.chosen", route=r.intent, router="rules", intent=r.intent, language=r.language)
+    if ctx.routed.invalid_dates:
+        bad = ", ".join(ctx.routed.invalid_dates)
+        msg = (f"{bad} ek valid date nahi hai (woh din calendar mein nahi hota). Kripya sahi date batayein, jaise 5 December 2026."
+               if ctx.routed.language == "hinglish" else
+               f"{bad} is not a valid date: that day does not exist. Please give a real date, for example 5 December 2026.")
+        ctx.finish(envelope(msg, None, [], False), "clarify")
+        return
     if ctx.routed.unresolved_date:
         msg = ("Aap kaunsi date keh rahe hain? Kripya din batayein, jaise 5 December 2026." if ctx.routed.language == "hinglish"
                else "Which date do you mean? Please give the day, for example 5 December 2026.")
@@ -151,6 +181,7 @@ def stage_fetch(ctx: RequestContext) -> None:
     ctx.used_chunks = list(out.used) + list(out.checked)
     ctx.amounts = set(out.amounts)
     ctx.injection_flags += out.flags
+    ctx.partial = out.status == "partial"
     for f in out.flags:
         audit.note("guard.flag", flag_type=f, where="record")
     if out.refused and out.reason and out.reason != "ACCESS_DENIED":
@@ -275,6 +306,7 @@ class Pipeline:
             except Exception:  # never leak internals; the exception type is not logged with any request content
                 ctx.finish(envelope(replies.INTERNAL), "error", "INTERNAL")
             env = ctx.answer or envelope(replies.INTERNAL)
+            env._status = ctx.status(env)
             latency = int((time.monotonic() - ctx.started) * 1000)
             audit.note("response.sent", outcome="refused" if env.refused else "ok", reason_code=ctx.refusal_reason, route=ctx.route,
                        refused=env.refused, latency_ms=latency, source_ids=ctx.source_ids, models_used=ctx.models_used,

@@ -12,6 +12,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tools"))
 import score  # noqa: E402
 
+from audit_helpers import protected_index_readable  # noqa: E402
 from lanesure.pipeline import Pipeline  # noqa: E402
 from lanesure.security.access import build_authorisation  # noqa: E402
 from lanesure.settings import load_settings  # noqa: E402
@@ -38,8 +39,8 @@ def answers(built_index):
 
 @pytest.mark.parametrize("k", KEY, ids=[k["id"] for k in KEY])
 def test_scenario(answers, k):
-    if k["id"] == "E7a" and not (ROOT / ".index" / "restricted_chunks.json").exists():
-        pytest.skip("protected index not built")
+    if k["id"] == "E7a" and not protected_index_readable(ROOT):
+        pytest.skip("protected index not built: the SIU file was not readable at build time (no SIU_PDF_KEY)")
     ok, why = score.check(k["expect"], answers[k["id"]])
     if k["id"] == "E7a" and not ok and answers[k["id"]]["value"] == "not_found":
         pytest.skip("investigation file not readable in this build (public index)")

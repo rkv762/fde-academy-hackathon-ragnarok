@@ -99,6 +99,13 @@ class CredentialStore:
         except (OSError, ValueError):
             self._users = {}
 
+    def is_disabled(self, user_id: str) -> bool:
+        """True when the account is on file and marked inactive: its existing tokens stop working at once (UAT-30). An id that is not
+        in this file (a token issued offline, not through sign-in) is not this store's to disable."""
+        self._reload()
+        rec = self._users.get(user_id.strip()) if isinstance(user_id, str) else None
+        return isinstance(rec, dict) and rec.get("active", True) is False
+
     def authenticate(self, user_id: str, password: str) -> dict | None:
         if not isinstance(user_id, str) or not isinstance(password, str):
             verify_password("invalid", _DUMMY_HASH)

@@ -1,6 +1,21 @@
 """Helpers shared by the audit tests (plain module, importable from the test files)."""
 from __future__ import annotations
 
+import json
+from pathlib import Path
+
+
+def protected_index_readable(root: Path) -> bool:
+    """True only when the built index actually holds readable restricted (SIU) text. A public build still writes an empty
+    restricted_chunks.json, so the file existing proves nothing (UAT-31)."""
+    f = Path(root) / ".index" / "restricted_chunks.json"
+    try:
+        chunks = json.loads(f.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return False
+    return bool(isinstance(chunks, list) and any(c.get("text", "").strip() for c in chunks if isinstance(c, dict)))
+
+
 ISS, AUD = "lanesure-test-issuer", "lanesure-assistant"
 CHAIN = [("https://openrouter.ai/api/v1", "cheap-model", "AUDIT_T_KEY"), ("https://openrouter.ai/api/v1", "strong-model", "AUDIT_T_KEY")]
 

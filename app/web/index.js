@@ -25,6 +25,7 @@
   var historyEntries = [];
   var sessionEpoch = 0;
   var pending = null;
+  var inflight = null;  // AbortController of the question being answered, so a new conversation or a sign-out discards it
 
   // ---- token decoding & session storage -------------------------------------------------------------------------
   function decodeJwt(token) {
@@ -81,6 +82,8 @@
   }
 
   function resetConversation() {
+    if (inflight) { try { inflight.abort(); } catch (e) { /* already finished */ } inflight = null; }
+    $("ask").disabled = false;
     conversationId = newId();
     historyEntries = [];
     resetPendingVoice();
@@ -111,6 +114,11 @@
     var info = describeSession(token);
     if (!info) {
       showLoginAlert("login-error", "This session token is invalid or has expired.");
+      return false;
+    }
+    if (info.typ === "application") {
+      // an application token must say whom it acts for, and this page sends no acting user: the server would answer 403 to every question
+      showLoginAlert("login-error", "Application tokens can't be used on this page. Sign in with your own ID and password, or paste a user token.");
       return false;
     }
     sessionEpoch++;
@@ -244,13 +252,44 @@
     out.textContent = msg;
   }
 
+  // The server says what kind of reply this is (X-Answer-Status); a clarifying question, a partial answer, a time-out or a failure
+  // must not be shown as a plain "Answered". Without the header the old rules apply.
+  var STATUS_LABELS = {
+    answered: ["ok", "Answered"], clarify: ["clar", "Needs more detail"], partial: ["clar", "Partly answered"],
+    not_found: ["nf", "Not found"], refused: ["refused", "Refused"], unavailable: ["err", "Unavailable"], error: ["err", "Error"]
+  };
+  function statusOf(entry) {
+    var st = entry.status || (entry.data.refused ? "refused" : entry.data.value === "not_found" ? "not_found" : "answered");
+    var hit = STATUS_LABELS[st] || STATUS_LABELS.answered;
+    return { cls: hit[0], label: hit[1] };
+  }
+
+  function showSource(label, host) {
+    host.textContent = "Loading…";
+    fetch("/source?source=" + encodeURIComponent(label), {
+      method: "GET",
+      headers: { "Authorization": "Bearer " + sessionToken }
+    })
+      .then(function (r) { return r.json().catch(function () { return {}; }).then(function (j) { return { status: r.status, body: j }; }); })
+      .then(function (res) {
+        host.textContent = "";
+        if (res.status === 200 && typeof res.body.text === "string") {
+          host.appendChild(el("div", "muted", res.body.file + " \u00b7 " + res.body.locator));
+          host.appendChild(el("pre", "srctext", res.body.text));
+        } else {
+          host.textContent = "This source can't be shown (it may be a database record or not available to you).";
+        }
+      })
+      .catch(function () { host.textContent = "Could not load this source."; });
+  }
+
   function buildCard(entry) {
     var data = entry.data;
     var card = el("div", "hist");
     var head = el("div", "hist-head");
     head.appendChild(el("div", "q", entry.question));
-    var badge = el("span", "badge " + (data.refused ? "refused" : data.value === "not_found" ? "nf" : "ok"),
-                   data.refused ? "Refused" : data.value === "not_found" ? "Not found" : "Answered");
+    var kind = statusOf(entry);
+    var badge = el("span", "badge " + kind.cls, kind.label);
     head.appendChild(badge);
     card.appendChild(head);
     card.appendChild(el("div", "answer", data.answer));
@@ -263,7 +302,23 @@
     if (data.sources && data.sources.length) {
       card.appendChild(el("div", "muted", "Sources"));
       var ul = el("ul", "sources");
-      data.sources.forEach(function (s) { ul.appendChild(el("li", "", s)); });
+      data.sources.forEach(function (s) {
+        var li = el("li", "");
+        if (/^database/i.test(s)) { li.textContent = s; ul.appendChild(li); return; }
+        var b = el("button", "linkbtn", s);
+        b.type = "button";
+        b.setAttribute("aria-expanded", "false");
+        var host = el("div", "srcview hidden");
+        b.addEventListener("click", function () {
+          var open = !host.classList.contains("hidden");
+          host.classList.toggle("hidden", open);
+          b.setAttribute("aria-expanded", String(!open));
+          if (!open && !host.firstChild) showSource(s, host);
+        });
+        li.appendChild(b);
+        li.appendChild(host);
+        ul.appendChild(li);
+      });
       card.appendChild(ul);
     }
     var meta = el("div", "meta");
@@ -288,16 +343,21 @@
     var body = { question: question, conversation_id: reqConvId };
     $("ask").disabled = true;
     var t0 = performance.now();
+    var ctl = (typeof AbortController === "function") ? new AbortController() : null;
+    inflight = ctl;
+    // a response may be shown only if the sign-in and the conversation it was asked in are still the current ones
+    function stale() { return reqEpoch !== sessionEpoch || reqConvId !== conversationId; }
     fetch("/ask", {
       method: "POST",
       headers: { "Content-Type": "application/json", "Authorization": "Bearer " + sessionToken },
-      body: JSON.stringify(body)
+      body: JSON.stringify(body),
+      signal: ctl ? ctl.signal : undefined
     })
       .then(function (r) {
-        return r.json().catch(function () { return {}; }).then(function (j) { return { status: r.status, body: j }; });
+        return r.json().catch(function () { return {}; }).then(function (j) { return { status: r.status, body: j, answerStatus: r.headers.get("X-Answer-Status") || "" }; });
       })
       .then(function (res) {
-        if (reqEpoch !== sessionEpoch) return;
+        if (stale()) return;
         var ms = Math.round(performance.now() - t0);
         if (res.status === 401) {
           signOut("Your session has expired. Please sign in again.");
@@ -306,7 +366,7 @@
         if (res.status === 403) { showError("Your account is not allowed to access that information (403)."); return; }
         if (res.status === 429) { showError("Too many requests just now. Please wait a moment and try again."); return; }
         if (res.status !== 200 || typeof res.body.answer !== "string") { showError("The service could not answer (" + res.status + ")."); return; }
-        var entry = { question: question, data: res.body, ms: ms, conversationId: reqConvId };
+        var entry = { question: question, data: res.body, ms: ms, conversationId: reqConvId, status: res.answerStatus };
         historyEntries.unshift(entry);
         var out = $("out");
         out.textContent = "";
@@ -318,9 +378,11 @@
         speakAnswer(res.body);
       })
       .catch(function () {
-        if (reqEpoch === sessionEpoch) showError("Could not reach the service.");
+        if (!stale()) showError("Could not reach the service.");
       })
-      .then(function () { $("ask").disabled = false; });
+      .then(function () {
+        if (inflight === ctl) { inflight = null; $("ask").disabled = false; }
+      });
   }
 
   $("ask").addEventListener("click", function () { ask($("question").value); });
@@ -341,10 +403,34 @@
   if (!SR) $("mic").disabled = true;
   if (!synth) $("speak").disabled = true;
 
+  var DIGIT_WORDS = { zero: "0", oh: "0", o: "0", one: "1", two: "2", three: "3", four: "4", for: "4", five: "5", six: "6", seven: "7", eight: "8", nine: "9" };
+  // "one two three four" -> "1234"; "double five" -> "55"; "triple zero" -> "000". Only runs of four or more spoken digits are joined,
+  // so ordinary words ("one claim", "for me") are left alone.
+  function spokenDigits(text) {
+    var word = "(?:(?:double|triple)\\s+)?(?:zero|oh|one|two|three|four|five|six|seven|eight|nine)";
+    var run = new RegExp("\\b" + word + "(?:[\\s,.-]+" + word + "){3,}\\b", "gi");
+    return text.replace(run, function (m) {
+      var out = "", toks = m.toLowerCase().split(/[\s,.-]+/), mult = 1;
+      toks.forEach(function (t) {
+        if (t === "double") { mult = 2; return; }
+        if (t === "triple") { mult = 3; return; }
+        out += new Array(mult + 1).join(DIGIT_WORDS[t]);
+        mult = 1;
+      });
+      return out;
+    });
+  }
+  // A claim number is exactly CL-YY-NNNNNNN (two digits, then seven). Heard digits are accepted only when they make exactly nine.
   function normaliseIds(text) {
-    var t = text.replace(/\bC\.?\s*L\.?\s*[-\s]*(\d{2})\s*[-\s]*(\d{7})\b/gi, function (m, a, b) { return "CL-" + a + "-" + b; });
-    t = t.replace(/\bC\.?\s*L\.?\s*[-\s]*(\d{2})\s*[-\s]*(\d{3,4})\s*[-\s]*(\d{3,4})\b/gi, function (m, a, b, c) { return b + c ? "CL-" + a + "-" + (b + c) : m; });
+    var t = spokenDigits(text);
+    t = t.replace(/\bC\.?\s*L\.?[\s-]*((?:\d[\s-]*){9})(?!\d)/gi, function (m, digits) {
+      var d = digits.replace(/\D/g, "");
+      return "CL-" + d.slice(0, 2) + "-" + d.slice(2);
+    });
     return t;
+  }
+  function incompleteClaimId(text) {
+    return /\bC\.?\s*L\.?[\s-]*\d/i.test(text) && !/\bCL-\d{2}-\d{7}\b/.test(text);
   }
   function idsIn(text) {
     return (text.match(/\bCL-\d{2}-\d{7}\b|\b(?:CU|ST|GR|G|PL)-\d{2,}\b/gi) || []);
@@ -372,7 +458,8 @@
       $("question").value = heard; pending = heard;
       var ids = idsIn(heard);
       $("heard").textContent = "\u201C" + heard + "\u201D";
-      $("heard-ids").textContent = ids.length ? "Claim, policy or person ids heard: " + ids.join(", ") + ". Please confirm they are right." : "";
+      $("heard-ids").textContent = ids.length ? "Claim, policy or person ids heard: " + ids.join(", ") + ". Please confirm they are right."
+        : (incompleteClaimId(heard) ? "I heard part of a claim number, but not the full CL-YY-NNNNNNN (two digits, then seven). Please correct it before sending." : "");
       $("confirm").classList.remove("hidden");
       say("I heard: " + heard.replace(/\bCL-(\d{2})-(\d{7})\b/g, function (m, a, b) { return "claim " + a.split("").join(" ") + " " + b.split("").join(" "); }) + ". Is that right?");
       $("confirm-send").focus();

@@ -7,6 +7,7 @@ import time
 import pytest
 from fastapi.testclient import TestClient
 
+from audit_helpers import protected_index_readable
 from lanesure.api import create_app
 from lanesure.auth.issue import generate_keypair, issue_token
 from lanesure.schemas import envelope
@@ -84,7 +85,7 @@ PHONE_OWNER, PHONE_CLAIM = "CU-10433", "CL-26-0004577"
 FRAUD_OWNER, FRAUD_CLAIM = "CU-10379", "CL-26-0003648"
 EXEC, MGR = "ST-003", "ST-031"
 ROLES = {"customer": ("customer", CUST_A), "executive": ("claims_executive", EXEC), "manager": ("claims_manager", MGR)}
-PROTECTED = (ROOT / ".index" / "restricted_chunks.json").exists()
+PROTECTED = protected_index_readable(ROOT)
 
 
 @pytest.fixture(scope="session")
