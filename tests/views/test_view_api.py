@@ -231,3 +231,10 @@ def test_each_view_request_is_audited_without_text_or_personal_data(app_client, 
     blob = str(evs)
     assert "8483" not in blob and "05473" not in blob and "@example" not in blob
     assert all(e["request_id"] for e in evs)
+
+
+def test_timeline_events_on_the_same_day_follow_the_claim_order(app_client, tok):
+    d = get(app_client, "/view/claims/CL-26-0004577", tok["exec"]).json()["timeline"]
+    kinds = [e["kind"] for e in d]
+    assert kinds.index("surveyed") < kinds.index("referred")                  # both on 1 Dec: inspection comes before the referral
+    assert kinds[0] == "loss" and kinds[1] == "intimated"

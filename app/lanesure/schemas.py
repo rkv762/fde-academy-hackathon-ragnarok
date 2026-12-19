@@ -16,11 +16,18 @@ class BodyUser(BaseModel):
     role: Optional[str] = None
 
 
+class AskContext(BaseModel):
+    """A UI hint only: the claim the person is looking at. It is never identity; the data layer re-checks access to it."""
+    model_config = ConfigDict(extra="ignore")
+    claim_no: Optional[str] = Field(default=None, max_length=24)
+
+
 class AskRequest(BaseModel):
     model_config = ConfigDict(extra="ignore")
     question: str = Field(min_length=1, max_length=2000)
     user: Optional[BodyUser] = None
     conversation_id: Optional[str] = None
+    context: Optional[AskContext] = None
 
 
 class AnswerEnvelope(BaseModel):

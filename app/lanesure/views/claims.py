@@ -111,7 +111,8 @@ def _timeline(claim: dict, surveys: list[dict], payments: list[dict]) -> list[di
     if claim["status"] in ("assessed", "approved", "referred", "settled", "rejected") and claim.get("last_updated"):
         ev.append({"kind": claim["status"], "date": claim["last_updated"][:10]})
     ev += [{"kind": "paid", "date": p["paid_on"], "amount": p["amount"]} for p in payments if p.get("paid_on")]
-    return sorted(ev, key=lambda e: (e["date"] or "", e["kind"]))
+    rank = {k: i for i, k in enumerate(("loss", "intimated", "surveyed", "assessed", "referred", "approved", "settled", "rejected", "paid"))}
+    return sorted(ev, key=lambda e: (e["date"] or "", rank.get(e["kind"], 99)))
 
 
 def detail(engine, auth: Authorisation, claim_no: str, as_of: date, clean) -> dict | None:

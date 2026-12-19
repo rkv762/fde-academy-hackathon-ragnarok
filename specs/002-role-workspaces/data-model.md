@@ -15,7 +15,7 @@ View models are derived from the existing claims database and calculator; nothin
 | `garage_id`, `garage_name` | no | yes | yes |
 | `approver` (who approves the amount) | no | yes | yes |
 | `flagged` (fraud flag) | never | never | yes |
-| `under_review` (manager review) | never | yes (generic) | n/a |
+| `under_review` | never | not a field: an executive sees the claim's `status` (for example Referred) and nothing else | n/a |
 
 ## Claim detail
 
@@ -61,3 +61,9 @@ Rules: at least one enabled administrator must always exist; a customer account'
 
 - `view.read`: resource type (claim list, claim detail, summary), resource ref (claim number or none), filters applied as names only, rows returned (count), outcome.
 - `account.action`: action (create, disable, enable, reset, end_sessions, change_password), actor, target ID, outcome; never a secret.
+
+## Notes from the build
+
+- **Waiting time** is measured from `last_updated`, because the database records no referral date. Screens say "days since the claim was last updated".
+- **Amount** in a list row is the recorded `payable_amount` when there is one, otherwise the calculator's figure for a claim with repair items; `amount_basis` says which (`recorded` or `calculated`).
+- **Timeline order** on the same date follows the claim's natural order (loss, intimated, surveyed, assessed, referred, approved, settled, rejected, paid).

@@ -1,0 +1,53 @@
+/* App shell: top bar, side navigation (bottom bar on phones), content. */
+.app { display: grid; min-height: 100vh; grid-template-columns: var(--nav-w) minmax(0, 1fr); grid-template-rows: var(--top-h) minmax(0, 1fr);
+  grid-template-areas: "top top" "nav main"; }
+.topbar { grid-area: top; display: flex; align-items: center; gap: var(--sp-3); padding: 0 var(--sp-4); background: var(--surface);
+  border-bottom: 1px solid var(--border); position: sticky; top: 0; z-index: 20; }
+.brand { display: flex; align-items: center; gap: var(--sp-3); min-width: 0; color: var(--text); font-weight: 650; }
+.brand:hover { text-decoration: none; }
+.logo { width: 32px; height: 32px; border-radius: 8px; background: linear-gradient(135deg, #0b5cad, #0a3f78); color: #fff; display: grid; place-items: center;
+  font-weight: 700; font-size: 0.8rem; letter-spacing: 0.03em; flex: none; }
+.lang-switch { display: flex; flex: none; } .lang-switch button { white-space: nowrap; }
+.brand span:last-child { white-space: nowrap; }
+.brand small { display: block; color: var(--muted); font-weight: 500; font-size: var(--fs-xs); line-height: 1.1; }
+.top-search { max-width: 360px; flex: 1 1 200px; }
+.nav { grid-area: nav; background: var(--nav-bg); color: var(--nav-text); padding: var(--sp-4) var(--sp-3); display: flex; flex-direction: column; gap: var(--sp-1);
+  position: sticky; top: var(--top-h); height: calc(100vh - var(--top-h)); overflow-y: auto; }
+.nav a { display: flex; align-items: center; gap: var(--sp-3); padding: 10px var(--sp-3); border-radius: var(--radius); color: var(--nav-text); font-size: var(--fs-sm); }
+.nav a:hover { background: var(--nav-active); text-decoration: none; }
+.nav a[aria-current="page"] { background: var(--nav-active); font-weight: 650; box-shadow: inset 3px 0 0 var(--accent); }
+.nav .count { margin-left: auto; background: var(--accent); color: var(--accent-text); border-radius: var(--radius-pill); padding: 0 8px; font-size: var(--fs-xs); }
+.nav-foot { margin-top: auto; color: var(--nav-muted); font-size: var(--fs-xs); padding: var(--sp-3); }
+.main { grid-area: main; padding: var(--sp-5); min-width: 0; }
+.page { max-width: var(--content-max); margin: 0 auto; }
+.page-head { display: flex; align-items: flex-start; gap: var(--sp-3); flex-wrap: wrap; margin-bottom: var(--sp-5); }
+.page-head h1 { margin-right: var(--sp-2); }
+.staff-note { margin-top: var(--sp-6); text-align: center; color: var(--muted); font-size: var(--fs-xs); }
+.detail-grid { display: grid; gap: var(--sp-5); grid-template-columns: minmax(0, 1fr) 380px; align-items: start; }
+.col-aside { position: sticky; top: calc(var(--top-h) + var(--sp-4)); }
+.auth-shell { min-height: 100vh; display: grid; place-items: center; padding: var(--sp-5); background:
+  radial-gradient(1200px 600px at 10% -10%, var(--accent-soft), transparent 60%), var(--bg); }
+.auth-wrap { width: min(440px, 100%); } .auth-wrap > p { text-align: center; margin-top: var(--sp-4); }
+.auth-card { width: 100%; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-lg); box-shadow: var(--shadow-2); padding: var(--sp-6); }
+
+@media (max-width: 1024px) { .detail-grid { grid-template-columns: minmax(0, 1fr); } .col-aside { position: static; } }
+@media (max-width: 767px) {
+  .app { grid-template-columns: minmax(0, 1fr); grid-template-rows: var(--top-h) minmax(0, 1fr) auto; grid-template-areas: "top" "main" "nav"; }
+  .nav { position: fixed; left: 0; right: 0; bottom: 0; top: auto; height: auto; flex-direction: row; justify-content: space-around; padding: var(--sp-1);
+    z-index: 30; border-top: 1px solid var(--border); }
+  .nav a { flex-direction: column; gap: 2px; font-size: var(--fs-xs); padding: 6px 4px; min-width: 56px; min-height: 48px; justify-content: center; text-align: center; }
+  .nav a[aria-current="page"] { box-shadow: inset 0 3px 0 var(--accent); }
+  .nav .count, .nav-foot { display: none; }
+  .main { padding: var(--sp-4) var(--sp-3) 88px; }
+  .top-search { display: none; }
+  .brand small { display: none; }
+  .brand span:last-child { font-size: var(--fs-sm); }
+  .topbar { gap: var(--sp-1); padding: 0 var(--sp-2); }
+  #acct-btn .mono { display: none; }
+  .page-head h1 { font-size: var(--fs-lg); }
+}
+@media print {
+  .topbar, .nav, .col-aside, .assist-fab, .toasts, .banner, .no-print, .staff-note { display: none !important; }
+  .app { display: block; } .main { padding: 0; } body { background: #fff; color: #000; }
+  .card { box-shadow: none; border-color: #999; break-inside: avoid; }
+}

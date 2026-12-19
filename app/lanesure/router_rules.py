@@ -24,6 +24,7 @@ RULES: list[tuple[re.Pattern, str]] = [(re.compile(p, re.I), s) for p, s in [
     (r"\b(woh|wo|vo|yeh|ye|is|us)\s+claim\b", "that claim"),
     (r"\bkyun\b|\bkyon\b|\bkyu\b|\bkaise\s+kam\b", "why"),
     (r"\bkitn[ae]\s+din\b", "how many days"),
+    (r"\bse\s+kam\b|\bkam\s+(hai|hota|kyun)\b", "less"),
     (r"\b(ka|ki|ke)\s+(kya\s+)?(haal|hal|halat|sthiti)\s*(hai|he)?\b|\bkya\s+(haal|hal|halat)\s*(hai|he)?\b|\bkahan\s+tak\s+pahunch\b", "status"),
     (r"\bsummary\s+(batao|bataiye|do|dijiye)\b|\bsummarise\s+karo\b", "summarise"),
     (r"^\s*(aur|or|phir)\b", "and"),

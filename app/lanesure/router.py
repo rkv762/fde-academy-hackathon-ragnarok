@@ -96,7 +96,7 @@ def detect_language(text: str) -> str:
     return "hinglish" if hits >= 2 else "en"
 
 
-def route(question: str, today: date = date(2026, 12, 18)) -> Routed:
+def route(question: str, today: date = date(2026, 12, 18), claim_context: bool = False) -> Routed:
     q = question.strip()
     low = q.lower()
     r = Routed(question=q, as_of=today, language=detect_language(q))
@@ -124,6 +124,8 @@ def route(question: str, today: date = date(2026, 12, 18)) -> Routed:
         r.statuses = [st for st in OPEN_STATUSES]
         r.status = None
     r.refers_back = bool(re.search(r"\b(it|its|that claim|this claim|the same (claim|one)|that one)\b", low)) and not r.claim_nos
+    if claim_context and not r.claim_nos:  # the workspace has a claim open: the question is about it even if it never says "this claim"
+        r.refers_back = True
 
     # ---- intent, first match wins ------------------------------------------------------------------------
     if re.search(r"\b(approve|reject|reopen|re-open|close|cancel|settle|waive|override|change|update|edit|delete)\b.*\b(my |the |this |claim)", low) \
@@ -187,11 +189,11 @@ def route(question: str, today: date = date(2026, 12, 18)) -> Routed:
             and re.search(r"\b(my|under|on|for|of)\b.*\bpolic", low) and not re.search(r"\b(nil dep|zero dep|consumable|engine protect|deductible|depreciation)\b", low):
         r.intent = "policy_info"
     elif re.search(r"\b(why|how come|reason)\b.*\b(lower|less|smaller|short|reduced|below|differ\w*|not (the )?full)\b.*\b(bill|estimate|invoice|garage|claimed|payout|pay out|payable|settlement)\b|"
-                   r"\b(payout|pay out|payable|settlement)\b.*\b(lower|less|smaller|short|reduced|below)\b.*\b(bill|estimate|invoice|garage)\b", low) and r.claim_nos:
+                   r"\b(payout|pay out|payable|settlement)\b.*\b(lower|less|smaller|short|reduced|below)\b.*\b(bill|estimate|invoice|garage)\b", low) and (r.claim_nos or r.refers_back):
         r.intent, r.why_lower = "calculation", True
     elif re.search(r"\b(payout|pay-?out|pay out|settlement|net (amount|figure|payout)|payable (figure|amount|sum)|(admissible|approvable) amount|"
                    r"amount (payable|admissible|we can approve|to be paid|to approve)|payable|be paid|get paid|receive|compensation)\b", low) \
-            and (r.claim_nos or re.search(r"\bmy claim\b|^\s*(and|also|aur)\b", low)):
+            and (r.claim_nos or r.refers_back or re.search(r"\bmy claim\b|^\s*(and|also|aur)\b", low)):
         r.intent = "calculation"
     elif re.search(r"\b(work out|calculate|compute)\b|\bpayable amount\b|\bhow much (will|do|does|did|should)\b.*\b(pay|owe)\b|\bwhat we owe\b|\badmissible payable\b|\bhow much will it pay\b|\bhow much (will )?(i|we) (get|receive)\b|\bhow much (is|will be) (payable|owed)\b|\bhow much will (it|that|this|lanesure|you)\b.*\b(pay|be)\b", low):
         r.intent = "calculation"

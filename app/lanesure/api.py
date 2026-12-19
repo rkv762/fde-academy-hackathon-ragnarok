@@ -10,6 +10,7 @@ from __future__ import annotations
 import hashlib
 import hmac
 import json
+import re
 import threading
 import time
 import uuid
@@ -253,6 +254,28 @@ def create_app(verifier: Verifier | None = None, settings: Settings | None = Non
 
         app.add_api_route("/auth/login", login, methods=["POST"], include_in_schema=False)
 
+    # ---- the role-workspace app: a shell page and an allow-list of static assets (specs/002-role-workspaces) -------------------------
+    web_dir = Path(__file__).resolve().parents[1] / "web"
+    app_csp = {"Content-Security-Policy": "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; "
+                                          "base-uri 'none'; form-action 'self'; frame-ancestors 'none'"}
+    static_ok = re.compile(r"^(css|js|locales|assets)/[A-Za-z0-9_./-]+\.(css|js|json|svg|png|ico)$")
+    media = {".css": "text/css", ".js": "text/javascript", ".json": "application/json", ".svg": "image/svg+xml", ".png": "image/png",
+             ".ico": "image/x-icon"}
+
+    @app.get("/app", response_class=HTMLResponse, include_in_schema=False)
+    async def workspace_page() -> HTMLResponse:
+        return HTMLResponse((web_dir / "app.html").read_text(encoding="utf-8"), headers={**NO_STORE, **app_csp})
+
+    @app.get("/static/{path:path}", include_in_schema=False)
+    async def static_file(path: str) -> Response:
+        """Only files under css/, js/, locales/ and assets/ with a known extension; no directory listing, no traversal."""
+        if not static_ok.match(path) or ".." in path:  # the allow-list is checked BEFORE the filesystem is touched (null bytes, traversal)
+            return JSONResponse({"detail": "Not found"}, status_code=404, headers=SECURITY_HEADERS)
+        target = (web_dir / path).resolve()
+        if not target.is_file() or web_dir.resolve() not in target.parents:
+            return JSONResponse({"detail": "Not found"}, status_code=404, headers=SECURITY_HEADERS)
+        return Response(target.read_bytes(), media_type=media[target.suffix], headers={**NO_STORE, **app_csp})
+
     from .views.routes import register as register_views
     register_views(app, settings=settings, check=check, limiter=limiter, source_hash=source_hash, unauthorized=unauthorized)
 
@@ -321,7 +344,8 @@ def create_app(verifier: Verifier | None = None, settings: Settings | None = Non
                        token_type=credential.typ, application=credential.sub if credential.typ == "application" else None)
             return rejected("FORBIDDEN", 403, started, JSONResponse({"detail": "Forbidden"}, status_code=403, headers=NO_STORE))
         # 5. pipeline (request.received ... response.sent are written there)
-        env = await app.state.pipeline.handle(auth, body.question, body.conversation_id, request_id)
+        extra = {"context_claim_no": body.context.claim_no} if body.context and body.context.claim_no else {}  # only when the UI sent a hint
+        env = await app.state.pipeline.handle(auth, body.question, body.conversation_id, request_id, **extra)
         return JSONResponse(env.model_dump(), headers={**NO_STORE, "X-Answer-Status": getattr(env, "status", "answered")})
 
     @app.get("/source")

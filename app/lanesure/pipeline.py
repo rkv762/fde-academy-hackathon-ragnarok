@@ -126,7 +126,7 @@ def _pick_candidate(question: str, state: ConversationState) -> str | None:
 
 
 def stage_route(ctx: RequestContext) -> None:
-    ctx.routed = route_question(ctx.question, ctx.settings.as_of_date)
+    ctx.routed = route_question(ctx.question, ctx.settings.as_of_date, bool(ctx.state.active_claim_no))
     r = ctx.routed
     last = ctx.state.last_intent
     # follow-ups resolve from this caller's own conversation state (spec FR-021); a claim named now is looked up afresh
@@ -289,9 +289,21 @@ class Pipeline:
                 continue  # an early exit (refusal, clarification, cannot read, limit reached) skips to validation
             stage(ctx)
 
-    async def handle(self, auth: Authorisation, question: str, conversation_id: str | None, request_id: str) -> AnswerEnvelope:
+    def _apply_claim_context(self, auth: Authorisation, state: ConversationState, claim_no: str | None) -> None:
+        """The workspace tells us which claim is open. It is a hint, not identity: it only sets the conversation's active claim when the
+        caller's own scoped query returns that claim, so another person's claim number is simply ignored."""
+        if not claim_no or self.engine is None or not CLAIM_NO.fullmatch(claim_no.strip()):
+            return
+        from .tools.claims import ClaimTools
+        claim = ClaimTools(self.engine.conn, auth).claim(claim_no.strip().upper())
+        if claim is not None:
+            state.active_claim_no, state.active_garage_id = claim["claim_no"], claim.get("garage_id")
+
+    async def handle(self, auth: Authorisation, question: str, conversation_id: str | None, request_id: str,
+                     context_claim_no: str | None = None) -> AnswerEnvelope:
         st = self.settings
         state = self.conversations.get(conversation_id, auth)
+        self._apply_claim_context(auth, state, context_claim_no)
         ctx = RequestContext(request_id, auth, question, conversation_id, st, state, engine=self.engine, models=self.models)
         who = audit.caller_hash(st.log_salt, auth.user_id)
         token = audit.begin(st.audit_dir, request_id, who, auth.role, st.log_salt, st.audit_hash_resources)
