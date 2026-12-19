@@ -10,7 +10,8 @@ const NAV = {
   customer: [["/claims", "i-claims", "nav.claims"], ["/ask", "i-ask", "nav.ask"], ["/help", "i-help", "nav.help"]],
   claims_executive: [["/queue", "i-claims", "nav.queue"], ["/garages", "i-garage", "nav.garages"], ["/ask", "i-ask", "nav.ask"]],
   claims_manager: [["/waiting", "i-waiting", "nav.waiting"], ["/queue", "i-claims", "nav.queue"], ["/summary", "i-summary", "nav.summary"], ["/garages", "i-garage", "nav.garages"], ["/ask", "i-ask", "nav.ask"]],
-  administrator: [["/admin", "i-summary", "nav.overview"]],
+  administrator: [["/admin", "i-summary", "nav.overview"], ["/admin/usage", "i-claims", "nav.admin_usage"], ["/admin/trail", "i-help", "nav.admin_trail"], ["/admin/alerts", "i-warn", "nav.admin_alerts"],
+    ["/admin/register", "i-lock", "nav.admin_register"], ["/admin/trace", "i-search", "nav.admin_trace"]],
 };
 const THEME_NEXT = { system: "light", light: "dark", dark: "system" };
 

@@ -435,6 +435,27 @@ def create_app(verifier: Verifier | None = None, settings: Settings | None = Non
                 ids.append(e["request_id"])
         return {"caller_hash": h, "requests": ids[-_limit(request):]}
 
+    def _overview(request: Request) -> dict:
+        """One read for the administrator home screen. Everything comes from the audit trail and the service's own state: no claim data,
+        question text, answer text or personal data (FR-017)."""
+        from datetime import datetime
+        engine_ready = getattr(app.state.pipeline, "engine", None) is not None
+        day = audit_usage.ledger_day()
+        us = audit_usage.summarise(settings.audit_dir, day, settings.daily_cap_usd)
+        keep = ("requests", "rejected", "answered", "refused", "rules_only_share", "cache_hit_share", "model_calls", "tokens_in", "tokens_out",
+                "cost_usd", "cost_reported_usd", "cost_estimated_usd", "cost_per_answer_usd", "fallback_count", "limit_reached_count",
+                "cap", "by_route", "by_role", "by_model")
+        reg = register.build(settings)
+        return {"generated_at": datetime.now(audit_usage.IST).isoformat(timespec="seconds"), "day": day, "as_of_date": settings.as_of_date.isoformat(),
+                "health": {"status": "ok" if engine_ready and audit.available(settings.audit_dir) else "degraded", "engine_ready": engine_ready,
+                           "audit_writable": audit.available(settings.audit_dir)},
+                "usage": {k: us[k] for k in keep},
+                "alerts": {"count": len(us["alerts"]), "recent": us["alerts"][-10:][::-1]},
+                "chain": alerts.configure(settings).check_chain(),
+                "register": {"models": len(reg["models"]), "prompts": len(reg["prompts"]), "fingerprint": reg["config_fingerprint"],
+                             "data_version": reg["data_version"], "commit_id": reg["commit_id"]}}
+
+    admin_route("/admin/overview", "admin_overview", _overview)
     admin_route("/logs", "logs", lambda r: {"lines": reqlog.recent_lines(_limit(r))})
     admin_route("/audit/events", "audit_events", _events)
     admin_route("/audit/verify", "audit_verify", _verify)

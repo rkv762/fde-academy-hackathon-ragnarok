@@ -106,3 +106,25 @@ export function payoutBlock(p, authority) {
     authority ? h("div", { class: "authority" }, icon("i-lock"), h("div", {}, h("b", {}, t("detail.approver_by", { who: approverName(authority.who) })), h("div", { class: "muted" }, authority.basis),
       authority.sources.map((s) => h("span", {}, " ", citeButton(s))))) : null);
 }
+
+/** Horizontal bars for counts. Every row also shows its number as text, so the chart never depends on colour or width alone. */
+export function barList(items, { tone = "info", hrefFor } = {}) {
+  const max = Math.max(1, ...items.map((i) => i.count));
+  const ul = h("ul", { class: "bars" });
+  for (const i of items) {
+    const fill = h("span", { class: "bar-fill " + (i.tone || tone) });
+    fill.style.setProperty("width", `${Math.max(2, Math.round((i.count / max) * 100))}%`);
+    const label = hrefFor && hrefFor(i) ? h("a", { href: hrefFor(i) }, i.label) : h("span", {}, i.label);
+    ul.append(h("li", {}, h("span", { class: "bar-label" }, label), h("span", { class: "bar-track", "aria-hidden": "true" }, fill), h("span", { class: "bar-count num" }, String(i.count))));
+  }
+  return ul;
+}
+export function statTile(label, value, sub, tone) {
+  return h("div", { class: "stat" + (tone ? " " + tone : "") }, h("div", { class: "label" }, label), h("div", { class: "value num" }, value), sub ? h("div", { class: "small muted" }, sub) : null);
+}
+/** A plain data table: columns [{label, right?}], rows are arrays of cells (text or nodes). */
+export function dataTable(cols, rows, caption) {
+  return h("div", { class: "card table-wrap" }, h("table", { class: "table" }, caption ? h("caption", { class: "sr-only" }, caption) : null,
+    h("thead", {}, h("tr", {}, cols.map((c) => h("th", { scope: "col", class: c.right ? "r" : "" }, c.label)))),
+    h("tbody", {}, rows.map((r) => h("tr", {}, r.map((cell, i) => h("td", { class: cols[i].right ? "r num" : "", "data-label": cols[i].label }, cell)))))));
+}

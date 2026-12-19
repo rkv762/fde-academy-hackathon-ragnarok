@@ -6,7 +6,7 @@
 
 ## Build status (19 Dec 2026)
 
-Phases 1 to 4 (MVP) are built on this branch and verified in the browser on a throwaway key; checked tasks are done. Deviations recorded in the commit: design tokens and themes are in one `tokens.css`; the claim detail is one shared view for all roles (`views/claim-detail.js`); the payout screen and the assistant both read the same `calc.payout.Payable` (an equality test replaces rewriting the writer); `GET /view/waiting` and the manager screens' Summary page are present as routes, with the Summary screen a placeholder; the staff global search, the garage screen and the queue are done. T009/T010 and the assistant-context checks are covered by `tests/views/`. Customer-facing "usability" tasks (T055, T056) and Phases 5 to 8 remain open. The old page at `/` stays until the new shell is accepted (T061); the new app is at `/app`.
+Phases 1 to 4 (MVP) are built on this branch and verified in the browser on a throwaway key; checked tasks are done. Deviations recorded in the commit: design tokens and themes are in one `tokens.css`; the claim detail is one shared view for all roles (`views/claim-detail.js`); the payout screen and the assistant both read the same `calc.payout.Payable` (an equality test replaces rewriting the writer); `GET /view/waiting` and the manager screens' Summary page are present as routes, with the Summary screen a placeholder; the staff global search, the garage screen and the queue are done. T009/T010 and the assistant-context checks are covered by `tests/views/`. Phases 5 and 6 are built too (manager Summary and the Administrator monitoring workspace: overview, usage and cost, audit trail, alerts, models and prompts, request trace). The classic audit page at `/admin/audit` is kept (existing tests pin it) and linked from the overview instead of redirected. Usability tasks (T055, T056), user management (Phase 7) and the final polish (Phase 8) remain open. The old page at `/` stays until the new shell is accepted (T061); the new app is at `/app`.
 
 ## Phase 1: Setup (design foundations)
 
@@ -67,18 +67,18 @@ Phases 1 to 4 (MVP) are built on this branch and verified in the browser on a th
 
 ## Phase 5: User Story 4 (P2): Claims manager workspace
 
-- [ ] T035 [P] [US4] Write `tests/e2e/uat_manager.md` and checks: restricted sections appear only for flagged claims and only for managers, summary counts equal the database, no approve control
-- [ ] T036 [US4] Build "Waiting for a manager" in `app/web/js/views/staff/waiting.js` (oldest first, flagged filter, approver and waiting time)
-- [ ] T037 [US4] Build the portfolio summary in `app/web/js/views/staff/summary.js` using inline SVG bars (no chart library)
-- [ ] T038 [US4] Add the restricted panel (fraud flag and investigation findings with source) to the staff claim detail, visible only to managers; full contact for managers
-- [ ] T039 [US4] Manager strings, responsive and dark-theme pass, screenshots
+- [X] T035 [P] [US4] Write `tests/e2e/uat_manager.md` and checks: restricted sections appear only for flagged claims and only for managers, summary counts equal the database, no approve control
+- [X] T036 [US4] Build "Waiting for a manager" in `app/web/js/views/staff/waiting.js` (oldest first, flagged filter, approver and waiting time)
+- [X] T037 [US4] Build the portfolio summary in `app/web/js/views/staff/summary.js` using inline SVG bars (no chart library)
+- [X] T038 [US4] Add the restricted panel (fraud flag and investigation findings with source) to the staff claim detail, visible only to managers; full contact for managers
+- [X] T039 [US4] Manager strings, responsive and dark-theme pass, screenshots
 
 ## Phase 6: User Story 5 (P2): Administrator monitoring
 
-- [ ] T040 [P] [US5] Write `tests/views/test_admin_overview.py`: figures equal the audit usage report, no claim data, question text or answer text in any administrator response, executive and manager tokens get 401
-- [ ] T041 [US5] Add `GET /admin/overview` in `app/lanesure/api.py` (health, cost against cap, request counts and shares, alerts, chain status summary) from audit and health data only
-- [ ] T042 [US5] Build the administrator overview, usage and cost, audit trail, alerts, register and request trace screens in `app/web/js/views/admin/`, folding the existing `app/web/audit.html` and `audit.js` (keep a redirect from `/admin/audit` for one release)
-- [ ] T043 [US5] Administrator strings, responsive and dark-theme pass, screenshots
+- [X] T040 [P] [US5] Write `tests/views/test_admin_overview.py`: figures equal the audit usage report, no claim data, question text or answer text in any administrator response, executive and manager tokens get 401
+- [X] T041 [US5] Add `GET /admin/overview` in `app/lanesure/api.py` (health, cost against cap, request counts and shares, alerts, chain status summary) from audit and health data only
+- [X] T042 [US5] Build the administrator overview, usage and cost, audit trail, alerts, register and request trace screens in `app/web/js/views/admin/`, folding the existing `app/web/audit.html` and `audit.js` (keep a redirect from `/admin/audit` for one release)
+- [X] T043 [US5] Administrator strings, responsive and dark-theme pass, screenshots
 
 ## Phase 7: User Story 6 (P3): User management
 

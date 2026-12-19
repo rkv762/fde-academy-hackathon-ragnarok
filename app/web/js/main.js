@@ -15,11 +15,16 @@ const ROUTES = [
   { re: /^\/claims\/(CL-\d{2}-\d{7})$/i, roles: ALL, load: lazy("./views/claim-detail.js"), key: "no" },
   { re: /^\/queue$/, roles: STAFF, load: lazy("./views/staff/queue.js") },
   { re: /^\/waiting$/, roles: ["claims_manager"], load: async () => (await import("./views/staff/queue.js")).makeQueue(true) },
-  { re: /^\/summary$/, roles: ["claims_manager"], load: lazy("./views/pages.js", "summarySoon") },
+  { re: /^\/summary$/, roles: ["claims_manager"], load: lazy("./views/staff/summary.js") },
   { re: /^\/garages$/, roles: STAFF, load: lazy("./views/staff/garages.js") },
   { re: /^\/ask$/, roles: ALL, load: lazy("./views/pages.js", "ask") },
   { re: /^\/help$/, roles: ["customer"], load: lazy("./views/pages.js", "help") },
-  { re: /^\/admin$/, roles: ["administrator"], load: lazy("./views/pages.js", "adminSoon") },
+  { re: /^\/admin$/, roles: ["administrator"], load: lazy("./views/admin/overview.js") },
+  { re: /^\/admin\/usage$/, roles: ["administrator"], load: lazy("./views/admin/usage.js") },
+  { re: /^\/admin\/trail$/, roles: ["administrator"], load: lazy("./views/admin/trail.js") },
+  { re: /^\/admin\/alerts$/, roles: ["administrator"], load: lazy("./views/admin/alerts.js") },
+  { re: /^\/admin\/register$/, roles: ["administrator"], load: lazy("./views/admin/register.js") },
+  { re: /^\/admin\/trace$/, roles: ["administrator"], load: lazy("./views/admin/trace.js") },
 ];
 
 let shell = null, shellFor = null, signoutReason = null, rendering = 0;

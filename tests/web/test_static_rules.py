@@ -112,3 +112,15 @@ def test_amounts_are_formatted_never_computed_in_the_browser():
         t = src(f)
         assert not re.search(r"(amount|cost|payable|deductible|labour)\w*\s*[*/]\s*\d", t), f
         assert not re.search(r"\.reduce\([^)]*(amount|cost)", t), f
+
+
+def test_administrator_screens_never_touch_claim_data():
+    for f in (WEB / "js" / "views" / "admin").glob("*.js"):
+        t = src(f)
+        assert "/view/" not in t and "/ask" not in t and "claim_no" not in t and "/source" not in t, f
+        assert all(p.startswith(("/audit", "/admin", "/logs")) for p in re.findall(r"""api\(\s*[`"'](/[\w/-]*)""", t)), f
+
+
+def test_manager_summary_reads_only_the_summary_endpoint():
+    t = src(WEB / "js" / "views" / "staff" / "summary.js")
+    assert re.findall(r"""api\(\s*["'](/[\w/-]*)["']""", t) == ["/view/summary"]
